@@ -82,6 +82,30 @@ int api_dst(const zufft_layout *lin, const double *in, const zufft_layout *lout,
                  type, fct, ortho, resolve(nthreads));
 }
 
+int api_c2c_f(const zufft_layout *lin, const float *in, const zufft_layout *lout,
+              float *out, int naxes, const int *axes, int forward, double fct,
+              int nthreads) {
+  const zff_layout a = convert(lin), b = convert(lout);
+  return zff_c2c_f(lin ? &a : nullptr, in, lout ? &b : nullptr, out, naxes, axes,
+                   forward, fct, resolve(nthreads));
+}
+
+int api_r2c_f(const zufft_layout *lin, const float *in, const zufft_layout *lout,
+              float *out, int naxes, const int *axes, int forward, double fct,
+              int nthreads) {
+  const zff_layout a = convert(lin), b = convert(lout);
+  return zff_r2c_f(lin ? &a : nullptr, in, lout ? &b : nullptr, out, naxes, axes,
+                   forward, fct, resolve(nthreads));
+}
+
+int api_c2r_f(const zufft_layout *lin, const float *in, const zufft_layout *lout,
+              float *out, int naxes, const int *axes, int forward, double fct,
+              int nthreads) {
+  const zff_layout a = convert(lin), b = convert(lout);
+  return zff_c2r_f(lin ? &a : nullptr, in, lout ? &b : nullptr, out, naxes, axes,
+                   forward, fct, resolve(nthreads));
+}
+
 size_t api_good_size(size_t n, int real) {
   if (n == 0 || n > (size_t(1) << 52)) return 0;
   return zff_good_size(n, real);
@@ -91,7 +115,13 @@ const zufft_api table = {
     sizeof(zufft_api), ZUFFT_ABI_VERSION, 0u,
     api_c2c,           api_r2c,           api_c2r, api_dct, api_dst,
     api_good_size,     zff_message,
+    api_c2c_f,         api_r2c_f,         api_c2r_f,
 };
+
+/* Append-only (design §7): the f32 members start where 0.1.0's table
+ * ended, so a 0.1.0 consumer sees the same layout. */
+static_assert(offsetof(zufft_api, c2c_f) == ZUFFT_API_V1_SIZE,
+              "the f32 members must follow the 0.1.0 table");
 
 }  // namespace
 

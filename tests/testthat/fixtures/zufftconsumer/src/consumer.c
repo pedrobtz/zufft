@@ -194,6 +194,94 @@ static SEXP zc_concurrent(SEXP nthreads, SEXP reps) {
 #endif
 }
 
+/* The f32 members (zufft >= 0.2.0). `kind` is 0 for c2c, 1 for r2c, 2 for
+ * c2r. x is a double array (complex for c2c and c2r) of shape `dims`,
+ * rounded to float on the way in; `odims` is the output shape. The result
+ * comes back as doubles, with the output shape as dim. */
+static SEXP zc_f32(SEXP kind_, SEXP x, SEXP dims, SEXP odims, SEXP axes_,
+                   SEXP forward, SEXP fct, SEXP nthreads) {
+  need_api();
+  if (!ZUFFT_HAS(fft, c2r_f)) Rf_error("zufft has no f32 members");
+  const int kind = Rf_asInteger(kind_), nd = LENGTH(dims), na = LENGTH(axes_);
+  if (nd > 8 || LENGTH(odims) != nd) Rf_error("bad dims");
+  size_t shp[8], oshp[8];
+  size_t nin = 1, nout = 1;
+  for (int i = 0; i < nd; ++i) {
+    shp[i] = (size_t) INTEGER(dims)[i];
+    oshp[i] = (size_t) INTEGER(odims)[i];
+    nin *= shp[i];
+    nout *= oshp[i];
+  }
+  const int cin = kind != 1, cout = kind != 2;
+  if ((size_t) XLENGTH(x) != nin) Rf_error("x does not match dims");
+  float *in = (float *) R_alloc((cin ? 2 : 1) * nin, sizeof(float));
+  float *out = (float *) R_alloc((cout ? 2 : 1) * nout, sizeof(float));
+  for (size_t i = 0; i < nin; ++i) {
+    if (cin) {
+      in[2 * i] = (float) COMPLEX(x)[i].r;
+      in[2 * i + 1] = (float) COMPLEX(x)[i].i;
+    } else {
+      in[i] = (float) REAL(x)[i];
+    }
+  }
+  zufft_layout li = {nd, shp, NULL}, lo = {nd, oshp, NULL};
+  const int fw = Rf_asInteger(forward), nt = Rf_asInteger(nthreads);
+  const double f = Rf_asReal(fct);
+  int st;
+  switch (kind) {
+    case 0: st = fft->c2c_f(&li, in, &lo, out, na, INTEGER(axes_), fw, f, nt); break;
+    case 1: st = fft->r2c_f(&li, in, &lo, out, na, INTEGER(axes_), fw, f, nt); break;
+    default: st = fft->c2r_f(&li, in, &lo, out, na, INTEGER(axes_), fw, f, nt); break;
+  }
+  if (st != ZUFFT_OK) Rf_error("f32 member failed (%d): %s", st, fft->message());
+  SEXP res = PROTECT(Rf_allocVector(cout ? CPLXSXP : REALSXP, (R_xlen_t) nout));
+  for (size_t i = 0; i < nout; ++i) {
+    if (cout) {
+      COMPLEX(res)[i].r = out[2 * i];
+      COMPLEX(res)[i].i = out[2 * i + 1];
+    } else {
+      REAL(res)[i] = out[i];
+    }
+  }
+  Rf_setAttrib(res, R_DimSymbol, odims);
+  UNPROTECT(1);
+  return res;
+}
+
+/* The f32 members' contract: the statuses that depend on the element size
+ * and on the checks shared with the double members. */
+static SEXP zc_contract_f32(void) {
+  need_api();
+  const char *names[] = {"has_f32", "has_v1", "null_data", "shape_mismatch",
+                         "overlap_r2c", "overflow", "in_place_c2c", "message_set",
+                         ""};
+  SEXP out = PROTECT(Rf_mkNamed(INTSXP, names));
+  int *r = INTEGER(out);
+  r[0] = ZUFFT_HAS(fft, c2c_f) && ZUFFT_HAS(fft, r2c_f) && ZUFFT_HAS(fft, c2r_f);
+  r[1] = ZUFFT_HAS(fft, message);
+  float buf[64] = {0}, buf2[64] = {0};
+  size_t s4[1] = {4}, s3[1] = {3};
+  const int ax0 = 0;
+  zufft_layout l4 = {1, s4, NULL}, l3 = {1, s3, NULL};
+  r[2] = fft->c2c_f(&l4, NULL, &l4, buf, 1, &ax0, 1, 1.0, 1);
+  r[3] = fft->c2c_f(&l4, buf, &l3, buf2, 1, &ax0, 1, 1.0, 1);
+  /* 4 floats in, 3 float pairs out from buf + 2: overlapping bytes */
+  r[4] = fft->r2c_f(&l4, buf, &l3, buf + 2, 1, &ax0, 1, 1.0, 1);
+  /* A (re, im) pair of float is 8 bytes: one stride step past
+   * PTRDIFF_MAX / 8 elements overflows. */
+  size_t two[1] = {2};
+  ptrdiff_t huge[1] = {PTRDIFF_MAX / 8 + 1};
+  zufft_layout lbig = {1, two, huge};
+  r[5] = fft->c2c_f(&lbig, buf, &lbig, buf2, 1, &ax0, 1, 1.0, 1);
+  for (int i = 0; i < 8; ++i) buf[i] = (float) (i + 1);
+  r[6] = fft->c2c_f(&l4, buf, &l4, buf, 1, &ax0, 1, 1.0, 1) == ZUFFT_OK &&
+         buf[0] == 16.0f && buf[1] == 20.0f; /* sum of re and of im */
+  fft->c2c_f(&l4, NULL, &l4, buf, 1, &ax0, 1, 1.0, 1);
+  r[7] = strlen(fft->message()) > 0;
+  UNPROTECT(1);
+  return out;
+}
+
 static SEXP zc_api_size(void) {
   need_api();
   return Rf_ScalarInteger((int) fft->struct_size);
@@ -205,6 +293,8 @@ static const R_CallMethodDef methods[] = {
   {"zc_contract", (DL_FUNC) &zc_contract, 0},
   {"zc_concurrent", (DL_FUNC) &zc_concurrent, 2},
   {"zc_api_size", (DL_FUNC) &zc_api_size, 0},
+  {"zc_f32", (DL_FUNC) &zc_f32, 8},
+  {"zc_contract_f32", (DL_FUNC) &zc_contract_f32, 0},
   {NULL, NULL, 0}
 };
 

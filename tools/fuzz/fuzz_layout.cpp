@@ -1,7 +1,7 @@
 // libFuzzer target for zufft's C table (design §7, §10): arbitrary
 // layouts, shapes, strides, axes, types and buffer offsets go through every
-// member. The table must return a status, never crash, read or write out
-// of bounds, or overflow. Built by r-actions' fuzz.yml with ASan and UBSan
+// member, the f32 ones included. The table must return a status, never
+// crash, read or write out of bounds, or overflow. Built by r-actions' fuzz.yml with ASan and UBSan
 // from src/zff_*.cpp, without R.
 #include <cstddef>
 #include <cstdint>
@@ -32,7 +32,7 @@ constexpr size_t kBuf = 4096; /* doubles per buffer */
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   static const zufft_api *api = zff_api_v1();
   reader r{data, size};
-  const int op = r.byte() % 6;
+  const int op = r.byte() % 9;
   const int ndim = 1 + r.byte() % 3;
 
   size_t shape_in[3], shape_out[3];
@@ -76,6 +76,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   const int nthreads = int(r.byte() % 4) - 1;
   const bool inplace = (r.byte() % 4) == 0;
   double *o = inplace ? in.data() : out.data();
+  /* The f32 members (zufft 0.2.0) get float buffers of the same counts. */
+  std::vector<float> inf(in.begin(), in.end()), outf(out.size());
+  float *of = inplace ? inf.data() : outf.data();
 
   switch (op) {
     case 0: api->c2c(&lin, in.data(), &lout, o, naxes, axes, forward, 1.0, nthreads); break;
@@ -83,6 +86,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     case 2: api->c2r(&lin, in.data(), &lout, o, naxes, axes, forward, 1.0, nthreads); break;
     case 3: api->dct(&lin, in.data(), &lout, o, naxes, axes, type, 1.0, ortho, nthreads); break;
     case 4: api->dst(&lin, in.data(), &lout, o, naxes, axes, type, 1.0, ortho, nthreads); break;
+    case 5: api->c2c_f(&lin, inf.data(), &lout, of, naxes, axes, forward, 1.0, nthreads); break;
+    case 6: api->r2c_f(&lin, inf.data(), &lout, of, naxes, axes, forward, 1.0, nthreads); break;
+    case 7: api->c2r_f(&lin, inf.data(), &lout, of, naxes, axes, forward, 1.0, nthreads); break;
     default: api->good_size(size_t(r.byte()) << (r.byte() % 56), r.byte() & 1); break;
   }
   (void) api->message();

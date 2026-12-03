@@ -50,6 +50,19 @@ int zff_c2r(const zff_layout *lin, const double *in, const zff_layout *lout,
             double *out, int naxes, const int *axes, int forward, double fct,
             int nthreads);
 
+/* The same three transforms in single precision, for the C table's f32
+ * members: float buffers, complex ones as (re, im) pairs of float; fct is
+ * rounded once to float. */
+int zff_c2c_f(const zff_layout *lin, const float *in, const zff_layout *lout,
+              float *out, int naxes, const int *axes, int forward, double fct,
+              int nthreads);
+int zff_r2c_f(const zff_layout *lin, const float *in, const zff_layout *lout,
+              float *out, int naxes, const int *axes, int forward, double fct,
+              int nthreads);
+int zff_c2r_f(const zff_layout *lin, const float *in, const zff_layout *lout,
+              float *out, int naxes, const int *axes, int forward, double fct,
+              int nthreads);
+
 /* Complex transform of real input: full-length complex output, the second
  * half filled by Hermitian symmetry (SciPy's c2c_sym_internal). */
 int zff_c2c_real(const zff_layout *lin, const double *in,

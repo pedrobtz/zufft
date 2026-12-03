@@ -527,7 +527,11 @@ the output, not `NA_real_`. `stats::fft()` behaves the same way
   C-table calls safe from arbitrary caller threads, at the cost of no
   parallelism between independent top-level transforms. Internal workers
   still execute one transform in parallel. Removing this gate requires a
-  dedicated concurrency design and stress tests.
+  dedicated concurrency design and stress tests. *Decided 2026-12-03
+  (#32):* the gate stays. zulm, the second C-table consumer, makes one
+  call per operation with `nthreads` set to its thread count and lets
+  zufft's pool split the work, instead of calling from every ggml thread
+  at once.
 - Fork safety is explicit rather than inferred from a process-id check.
   On POSIX, once the pool exists zufft registers `pthread_atfork` handlers:
   the prepare handler takes the entry gate and quiesces the pool, the parent
@@ -685,6 +689,23 @@ static inline const zufft_api *zufft_api_get(void);
   view whose last byte is not addressable with `ptrdiff_t`. Defining
   `ZUFFT_NO_R` before including `zufft.h` leaves out `zufft_api_get()` and
   R's headers, for code built without R (zufft's fuzz target).
+- **As built (0.2.0, #31).** Three members are appended after `message`:
+  `c2c_f`, `r2c_f` and `c2r_f`, with the signatures of `c2c`, `r2c` and
+  `c2r` on `float` buffers. Complex buffers are (re, im) pairs of float,
+  strides count float elements or pairs, and `fct` stays a `double`,
+  rounded once to `float`. The shim's Fourier entry points are templates
+  on the real type, so both precisions share every check (overlap,
+  overflow in bytes of the element size, the gate); ducc0 is instantiated
+  for float in `zff_inst_c2c_f.cpp` and `zff_inst_r2c_f.cpp`. The R API
+  stays double: R has no float vectors. `ZUFFT_HAS(api, member)` tests
+  whether the provider's table reaches a member, and `zufft_api_get()`
+  now accepts any table at least as large as 0.1.0's
+  (`ZUFFT_API_V1_SIZE`), so a consumer built against the 0.2.0 header
+  still runs on 0.1.0 and checks `ZUFFT_HAS(api, c2c_f)` before using the
+  f32 members. `ZUFFT_ABI_VERSION` stays 1. The members' oracle is the
+  double transform of float-representable input, at single precision's
+  tolerance (§10's criterion with eps = 2^-23), through the consumer
+  fixture (`test-api-f32.R`).
 
 ## 8. The vendored library and its licence
 
@@ -1267,7 +1288,7 @@ decide whether it is worth a design.
 | D5 | Glue | C, through a `noexcept` C++ shim |
 | D6 | Threads | zufft's own lazy pool; default one worker |
 | D7 | Provider | versioned C table plus a C header; no ducc0 headers |
-| D8 | Precision | double only |
+| D8 | Precision | double in R; the C table adds single-precision `c2c_f`, `r2c_f`, `c2r_f` in 0.2.0 (§7, #31) |
 | D9 | Names | `fft_` prefix with fftwtools' `_c2c`/`_r2c`/`_c2r` suffixes; compatibility as `fft_stats()` |
 | D10 | Axes | 1-based in R; NumPy axis `k` is R axis `k + 1`; `axes = 1` is column-wise |
 | D11 | Info function | `zufft_info()`, the package name (R1) |
@@ -1301,7 +1322,9 @@ decide whether it is worth a design.
    zufft's header keeps the workaround until a vendored commit has it.
 6. **Single precision.** Add `float` members to the table now, for
    consumers such as an image pipeline? Recommended: only when one asks;
-   it doubles the instantiation compile time.
+   it doubles the instantiation compile time. *Decided 2026-12-03 (#31,
+   D8):* zulm asked; 0.2.0 appends `c2c_f`, `r2c_f` and `c2r_f` only. DCT
+   and DST in float can be appended when a consumer needs them.
 7. **ducc0 headers for C++ consumers.** Offer them through `LinkingTo` for
    a consumer that needs inlined tiny transforms in an inner loop?
    Recommended: not in v0.1.0, for §7's reasons; revisit if such a

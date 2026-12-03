@@ -256,3 +256,20 @@ scipy_run <- function(row, data) {
     sprintf("max error %.3g over tolerance %.3g", err, fft_tol(want, N))
   }
 }
+
+# Design §10's criterion with single precision's epsilon, for the C table's
+# f32 members: 32 eps_f max(1, log2 N) max(1, max |expected|).
+expect_fft_equal_f32 <- function(actual, expected, N = length(expected)) {
+  eps_f <- 2^-23
+  tol <- 32 * eps_f * max(1, log2(N)) * max(1, max(Mod(expected)))
+  err <- max(Mod(as.vector(actual) - as.vector(expected)))
+  if (err <= tol) {
+    succeed()
+  } else {
+    fail(sprintf("max error %.3g over tolerance %.3g", err, tol))
+  }
+}
+
+# Values exactly representable in single precision (dyadic, 20 bits), so a
+# double transform of the same input is the f32 members' oracle.
+random_f32 <- function(n) round(rnorm(n) * 2^10) / 2^10
