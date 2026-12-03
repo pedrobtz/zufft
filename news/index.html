@@ -39,7 +39,8 @@
 
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="development version" id="zufft-development-version">zufft (development version)<a class="anchor" aria-label="anchor" href="#zufft-development-version"></a></h2>
-</div>
+<ul><li>The C table in <code>inst/include/zufft.h</code> gains single-precision members, <code>c2c_f()</code>, <code>r2c_f()</code> and <code>c2r_f()</code>, for consumers whose data are <code>float</code> (<a href="https://github.com/pedrobtz/zufft/issues/31" class="external-link">#31</a>). They are appended, so consumers built against 0.1.0 are unaffected; <code>ZUFFT_HAS(api, c2c_f)</code> tells a consumer whether the loaded zufft has them, and <code>zufft_api_get()</code> now accepts a 0.1.0 table.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.1.0" id="zufft-010">zufft 0.1.0<a class="anchor" aria-label="anchor" href="#zufft-010"></a></h2><p class="text-muted">CRAN release: 2026-10-22</p>
 <p>First release.</p>
