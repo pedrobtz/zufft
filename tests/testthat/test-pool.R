@@ -136,9 +136,9 @@ test_that("unloading and reloading with the pool alive keeps transforms right (#
       "set.seed(612)",
       "m <- matrix(rnorm(256 * 64), 256)",
       "want <- zufft::fft_c2c(m, axes = 1)",
-      "a <- zufft::fft_c2c(m, axes = 1, workers = 2)",   # pool alive
-      "unloadNamespace('zufft')",                         # .onUnload: shutdown
-      "p1 <- zufft::zufft_info()$pool_size",             # reloaded: fresh
+      "a <- zufft::fft_c2c(m, axes = 1, workers = 2)", # pool alive
+      "unloadNamespace('zufft')", # .onUnload: shutdown
+      "p1 <- zufft::zufft_info()$pool_size", # reloaded: fresh
       "b <- zufft::fft_c2c(m, axes = 1, workers = 2)",
       "unloadNamespace('zufft')",
       "p2 <- zufft::zufft_info()$pool_size",

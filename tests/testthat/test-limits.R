@@ -10,7 +10,9 @@ smooth_numbers <- function(primes, lim) {
     cur <- s
     repeat {
       cur <- cur[cur * p <= lim] * p
-      if (!length(cur)) break
+      if (!length(cur)) {
+        break
+      }
       acc <- c(acc, cur)
     }
     s <- acc

@@ -130,8 +130,19 @@ test_that("classed numeric input transforms as in stats::fft() (#70)", {
 
 test_that("inverse is read as fourier.c's asLogical() reads it (#70)", {
   z <- c(1, 2, 4)
-  for (inv in list(list(TRUE), list(FALSE), NA, "TRUE", "T", "yes", 2.5, 0,
-                   c(TRUE, FALSE), character(0), NULL)) {
+  for (inv in list(
+    list(TRUE),
+    list(FALSE),
+    NA,
+    "TRUE",
+    "T",
+    "yes",
+    2.5,
+    0,
+    c(TRUE, FALSE),
+    character(0),
+    NULL
+  )) {
     expect_equal(
       fft_stats(z, inverse = inv),
       stats::fft(z, inverse = inv),

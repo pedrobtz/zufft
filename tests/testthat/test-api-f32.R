@@ -21,7 +21,10 @@ test_that("c2c_f transforms a subset of the axes of a 3-d array", {
   zc <- local_consumer()
   withr::local_seed(311)
   d <- c(6L, 5L, 7L)
-  z <- array(complex(real = random_f32(prod(d)), imaginary = random_f32(prod(d))), d)
+  z <- array(
+    complex(real = random_f32(prod(d)), imaginary = random_f32(prod(d))),
+    d
+  )
   got <- zc$f32("c2c", z, d, c(0L, 2L))
   expect_fft_equal_f32(got, fft_c2c(z, axes = c(1, 3)), N = 42)
   expect_identical(dim(got), d)
@@ -37,7 +40,14 @@ test_that("r2c_f and c2r_f match the double transforms and invert each other", {
     want <- fft_r2c(x, axes = c(1, 2))
     expect_fft_equal_f32(spec, want, N = prod(d))
     expect_identical(dim(spec), h)
-    back <- zc$f32("c2r", want, d, c(0L, 1L), forward = FALSE, fct = 1 / prod(d))
+    back <- zc$f32(
+      "c2r",
+      want,
+      d,
+      c(0L, 1L),
+      forward = FALSE,
+      fct = 1 / prod(d)
+    )
     expect_fft_equal_f32(back, x, N = prod(d))
     expect_fft_equal_f32(
       back,
