@@ -2,12 +2,34 @@
 
 ## zufft (development version)
 
+### New features
+
 - The C table in `inst/include/zufft.h` gains single-precision members,
   `c2c_f()`, `r2c_f()` and `c2r_f()`, for consumers whose data are
   `float` ([\#31](https://github.com/pedrobtz/zufft/issues/31)). They
   are appended, so consumers built against 0.1.0 are unaffected;
   `ZUFFT_HAS(api, c2c_f)` tells a consumer whether the loaded zufft has
   them, and `zufft_api_get()` now accepts a 0.1.0 table.
+
+### Bug fixes
+
+- Transforming an empty axis other than the first with `n` no longer
+  crashes R ([\#69](https://github.com/pedrobtz/zufft/issues/69)).
+- [`fft_stats()`](https://pedrobtz.github.io/zufft/reference/fft_stats.md)
+  and
+  [`mvfft_stats()`](https://pedrobtz.github.io/zufft/reference/fft_stats.md)
+  accept `Date`, `POSIXct` and `difftime` input as
+  [`stats::fft()`](https://rdrr.io/r/stats/fft.html) does, and read
+  `inverse` as it does, a list included
+  ([\#70](https://github.com/pedrobtz/zufft/issues/70)).
+- Arrays of more than 64 dimensions transform, instead of failing with
+  an internal error
+  ([\#71](https://github.com/pedrobtz/zufft/issues/71)).
+- The C table reads `_R_CHECK_LIMIT_CORES_` case-insensitively, as the R
+  functions do ([\#72](https://github.com/pedrobtz/zufft/issues/72)).
+- Unloading zufft now joins its worker threads: `R_unload_zufft()` was
+  never called, so on Windows reloading the package with live workers
+  could crash R ([\#75](https://github.com/pedrobtz/zufft/issues/75)).
 
 ## zufft 0.1.0
 

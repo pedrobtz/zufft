@@ -39,8 +39,20 @@
 
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="development version" id="zufft-development-version">zufft (development version)<a class="anchor" aria-label="anchor" href="#zufft-development-version"></a></h2>
+<div class="section level3">
+<h3 id="new-features-development-version">New features<a class="anchor" aria-label="anchor" href="#new-features-development-version"></a></h3>
 <ul><li>The C table in <code>inst/include/zufft.h</code> gains single-precision members, <code>c2c_f()</code>, <code>r2c_f()</code> and <code>c2r_f()</code>, for consumers whose data are <code>float</code> (<a href="https://github.com/pedrobtz/zufft/issues/31" class="external-link">#31</a>). They are appended, so consumers built against 0.1.0 are unaffected; <code>ZUFFT_HAS(api, c2c_f)</code> tells a consumer whether the loaded zufft has them, and <code>zufft_api_get()</code> now accepts a 0.1.0 table.</li>
 </ul></div>
+<div class="section level3">
+<h3 id="bug-fixes-development-version">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-development-version"></a></h3>
+<ul><li>Transforming an empty axis other than the first with <code>n</code> no longer crashes R (<a href="https://github.com/pedrobtz/zufft/issues/69" class="external-link">#69</a>).</li>
+<li>
+<code><a href="../reference/fft_stats.html">fft_stats()</a></code> and <code><a href="../reference/fft_stats.html">mvfft_stats()</a></code> accept <code>Date</code>, <code>POSIXct</code> and <code>difftime</code> input as <code><a href="https://rdrr.io/r/stats/fft.html" class="external-link">stats::fft()</a></code> does, and read <code>inverse</code> as it does, a list included (<a href="https://github.com/pedrobtz/zufft/issues/70" class="external-link">#70</a>).</li>
+<li>Arrays of more than 64 dimensions transform, instead of failing with an internal error (<a href="https://github.com/pedrobtz/zufft/issues/71" class="external-link">#71</a>).</li>
+<li>The C table reads <code>_R_CHECK_LIMIT_CORES_</code> case-insensitively, as the R functions do (<a href="https://github.com/pedrobtz/zufft/issues/72" class="external-link">#72</a>).</li>
+<li>Unloading zufft now joins its worker threads: <code>R_unload_zufft()</code> was never called, so on Windows reloading the package with live workers could crash R (<a href="https://github.com/pedrobtz/zufft/issues/75" class="external-link">#75</a>).</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.1.0" id="zufft-010">zufft 0.1.0<a class="anchor" aria-label="anchor" href="#zufft-010"></a></h2><p class="text-muted">CRAN release: 2026-10-22</p>
 <p>First release.</p>
