@@ -1,0 +1,24 @@
+#!/bin/sh
+# Builds tools/ctest/ctest_table, the C table's test without R (#59):
+# src/zff_*.cpp (zufft's shim, pool, table and ducc0's instantiation units)
+# plus the test, each compiled in a command of its own and then linked, as
+# r-actions' mutation.yml needs. Run from the package root.
+#   CXX       the compiler, default c++ (mutation.yml passes $MULL_CC)
+#   CXXFLAGS  extra flags, default -O1 -g
+set -eu
+CXX=${CXX:-c++}
+CXXFLAGS=${CXXFLAGS:--O1 -g}
+out=tools/ctest/obj
+mkdir -p "$out"
+flags="-std=c++17 -Isrc -Iinst/include -DDUCC0_CUSTOM_LOWLEVEL_THREADING -pthread"
+objs=""
+for f in src/zff_*.cpp tools/ctest/ctest_table.cpp; do
+  case "$f" in src/zff_stress.cpp) continue ;; esac
+  o="$out/$(basename "$f" .cpp).o"
+  # shellcheck disable=SC2086
+  $CXX $flags $CXXFLAGS -x c++ -c "$f" -o "$o"
+  objs="$objs $o"
+done
+# shellcheck disable=SC2086
+$CXX $CXXFLAGS -pthread $objs -o tools/ctest/ctest_table -lstdc++ -lm
+echo "built tools/ctest/ctest_table"

@@ -45,6 +45,8 @@ jobs:
         run: ./tools/check-build-log zufft.Rcheck/00check.log
       - name: inst/include/zufft.h compiles standalone as C99 and C++17
         run: ./tools/check-header
+      - name: the C table's test without R (tools/ctest)
+        run: tools/ctest/build && tools/ctest/ctest_table
       - name: exported symbols (design §12.2, informational)
         run: |
           so=$(ls zufft.Rcheck/zufft/libs/zufft.*)

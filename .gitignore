@@ -21,3 +21,7 @@ docs
 /doc/
 /Meta/
 
+
+# tools/ctest/build output
+/tools/ctest/obj/
+/tools/ctest/ctest_table
