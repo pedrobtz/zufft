@@ -45,9 +45,10 @@ The C table in `inst/include/zufft.h` is consumed by `zutsne`, and a layout
 change breaks it even before a release, so the table follows the append-only
 rules of design §7.
 
-zufft has no `cran-release.yaml` yet, so `CRAN-SUBMISSION` is still
-git-ignored and a release is tagged by hand with `pkg-post-cran`, not as
-the shared `workflow.md` rules describes.
+Releases follow the shared `workflow.md` rules: after `devtools::submit_cran()`,
+commit `CRAN-SUBMISSION` (build-ignored, not git-ignored); the push runs
+`cran-release.yaml`, which tags the submitted commit, writes the GitHub
+release and opens the `.9000` bump pull request.
 
 ## Commands
 
@@ -134,8 +135,9 @@ in.
 Workflows come from `pedrobtz/r-actions`, pinned to `@v1`: `r-cmd-check.yml`
 (quick on pull requests, full on a pull request with the `full-ci` label,
 and full on every push to `main`, a deviation from the shared `ci.md` rules,
-whose callers run quick there), `coverage.yml`, `vendor.yml` and the pkgdown
-workflow.
+whose callers run quick there), `coverage.yml`, `vendor.yml`,
+`cran-release.yml` (pinned to a commit, as a write-token workflow) and the
+pkgdown workflow.
 `build-flags.yaml` is local: it fails on the NOTEs r-actions lets through.
 The coverage badge is committed to `gh-pages` (`badges/coverage.svg`), because
 the `main` ruleset takes no direct pushes; the pkgdown deploy must not
