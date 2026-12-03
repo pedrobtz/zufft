@@ -3,6 +3,16 @@
 # failing a different one each time. A failure inside zufft must surface
 # as R's allocation error or zufft's classed out-of-memory error, never a
 # crash or a wrong result.
+#
+# The floor is measured after library(zufft), so the sweep starts at the
+# first transform; measured from a bare Rscript, the first 300 allocations
+# all fell in namespace loading and none reached zufft. The workload is
+# 3545 allocations past that floor (2026-12-03); the run takes about 16
+# minutes. 363 of them ended in zufft's own "out of memory", so fewer than
+# 100 means the sweep stopped reaching the package. The patterns allow
+# for capitalisation: R's regex compiler reports 'Out of memory', and
+# gzfile() 'Cannot allocate memory'. "could not start a thread" is the
+# pool's classed error; #80 makes a bad_alloc there "out of memory".
 on:
   schedule:
     - cron: "50 1 * * 0"
@@ -18,7 +28,9 @@ jobs:
     uses: pedrobtz/r-actions/.github/workflows/alloc-failure.yml@v1
     with:
       run: Rscript tools/alloc-exercise.R
-      expect-pattern: "cannot allocate|memory exhausted|out of memory|zufft_engine_error"
-      target-pattern: "out of memory"
+      baseline-run: Rscript -e 'library(zufft)'
+      expect-pattern: "[Cc]annot allocate|memory exhausted|[Oo]ut of memory|out of virtual memory|could not start a thread"
+      target-pattern: "^Error: out of memory"
       ignore-crash-pattern: "^ 1: (grepl?|sub|gsub|strsplit|gzfile)\\("
-      max-allocations: 300
+      max-allocations: 5000
+      min-target-hits: 100
