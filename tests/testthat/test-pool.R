@@ -112,7 +112,10 @@ test_that("a failed C-table call leaves the gate and pool usable (#61)", {
   r <- zc$contract()
   expect_identical(r[["null_data"]], 1L)
   expect_threads_equal(fft_c2c(m, axes = 1, workers = 2), want)
-  expect_true(zc$concurrent(2, 5))
+  # the fixture has no consumer threads on Windows (zc_concurrent() is NA)
+  if (.Platform$OS.type != "windows") {
+    expect_true(zc$concurrent(2, 5))
+  }
   expect_threads_equal(fft_c2c(m, axes = 1, workers = 2), want)
 })
 
