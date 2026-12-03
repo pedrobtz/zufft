@@ -136,8 +136,10 @@ Workflows come from `pedrobtz/r-actions`, pinned to `@v1`: `r-cmd-check.yml`
 (quick on pull requests, full on a pull request with the `full-ci` label,
 and full on every push to `main`, a deviation from the shared `ci.md` rules,
 whose callers run quick there), `coverage.yml`, `vendor.yml`,
-`cran-release.yml` (pinned to a commit, as a write-token workflow) and the
-pkgdown workflow.
+`assurance.yml` (holds `.agents/assurance.md` to the shared standard),
+`alloc-failure.yml` and `mutation.yml` (weekly and on dispatch; mutation is
+reported, never gated), `cran-release.yml` (pinned to a commit, as a
+write-token workflow) and the pkgdown workflow.
 `build-flags.yaml` is local: it fails on the NOTEs r-actions lets through.
 The coverage badge is committed to `gh-pages` (`badges/coverage.svg`), because
 the `main` ruleset takes no direct pushes; the pkgdown deploy must not
