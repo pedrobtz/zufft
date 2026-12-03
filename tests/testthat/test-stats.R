@@ -106,3 +106,48 @@ test_that("stats::fft() help-page examples hold for fft_stats()", {
     1e-10
   )
 })
+
+test_that("classed numeric input transforms as in stats::fft() (#70)", {
+  inputs <- list(
+    difftime = as.difftime(c(1, 2, 4, 7), units = "secs"),
+    Date = as.Date("2026-01-01") + c(0, 1, 3, 7),
+    POSIXct = as.POSIXct("2026-01-01", tz = "UTC") + c(0, 60, 3600, 7),
+    ts = ts(c(1, 4, 9, 16, 25), frequency = 4),
+    named = c(a = 1, b = 2, c = 3),
+    dimnamed = matrix(1:6, 2, dimnames = list(c("x", "y"), NULL))
+  )
+  for (nm in names(inputs)) {
+    z <- inputs[[nm]]
+    want <- stats::fft(z)
+    got <- fft_stats(z)
+    expect_identical(attributes(got), attributes(want), label = nm)
+    expect_equal(as.vector(got), as.vector(want), tolerance = 1e-14, label = nm)
+  }
+  m <- matrix(as.difftime(1:6, units = "secs"), 3)
+  expect_identical(attributes(mvfft_stats(m)), attributes(stats::mvfft(m)))
+  expect_equal(as.vector(mvfft_stats(m)), as.vector(stats::mvfft(m)))
+})
+
+test_that("inverse is read as fourier.c's asLogical() reads it (#70)", {
+  z <- c(1, 2, 4)
+  for (inv in list(
+    list(TRUE),
+    list(FALSE),
+    NA,
+    "TRUE",
+    "T",
+    "yes",
+    2.5,
+    0,
+    c(TRUE, FALSE),
+    character(0),
+    NULL
+  )) {
+    expect_equal(
+      fft_stats(z, inverse = inv),
+      stats::fft(z, inverse = inv),
+      tolerance = 1e-14,
+      label = deparse(inv)
+    )
+  }
+})

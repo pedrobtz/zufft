@@ -12,7 +12,9 @@
 #include "zff_r.h"
 #include "zff_shim.h"
 
-#define ZFF_MAXDIM 64
+/* Per-dimension scratch for a .Call: R_alloc memory, which R frees when
+ * the call returns or a condition unwinds it. No rank limit (#71). */
+#define ZFF_DIMS(type, nd) ((type *) R_alloc((size_t) (nd), sizeof(type)))
 
 enum { ZFF_KIND_C2C = 0, ZFF_KIND_R2C = 1, ZFF_KIND_C2R = 2 };
 
@@ -61,13 +63,17 @@ static void dense_strides(const size_t *shape, int nd, ptrdiff_t *stride) {
  * accessed through a type other than raw bytes. */
 static void copy_pad(const char *from, const size_t *src, char *to,
                      const size_t *dst, int nd, size_t elsize) {
-  ptrdiff_t ss[ZFF_MAXDIM], ds[ZFF_MAXDIM];
-  size_t ov[ZFF_MAXDIM], idx[ZFF_MAXDIM];
+  ptrdiff_t *ss = ZFF_DIMS(ptrdiff_t, nd), *ds = ZFF_DIMS(ptrdiff_t, nd);
+  size_t *ov = ZFF_DIMS(size_t, nd), *idx = ZFF_DIMS(size_t, nd);
   dense_strides(src, nd, ss);
   dense_strides(dst, nd, ds);
   for (int i = 0; i < nd; ++i) {
     ov[i] = src[i] < dst[i] ? src[i] : dst[i];
     idx[i] = 0;
+    /* An empty overlap on any axis leaves nothing to copy: the zeroed
+     * destination is the answer, and `from` may be R's (void *) 1 for a
+     * zero-length vector (#69). */
+    if (ov[i] == 0) return;
   }
   const size_t run = ov[0] * elsize;
   for (;;) {
@@ -118,11 +124,12 @@ SEXP zff_fft(SEXP x, SEXP kind_, SEXP dims, SEXP axes_, SEXP n_, SEXP forward_,
   const int forward = Rf_asLogical(forward_), inorm = Rf_asInteger(inorm_);
   const int nthreads = Rf_asInteger(nthreads_);
   const int in_complex = TYPEOF(x) == CPLXSXP;
-  if (nd < 1 || nd > ZFF_MAXDIM || naxes < 1 || naxes > nd || LENGTH(n_) != naxes)
+  if (nd < 1 || naxes < 1 || naxes > nd || LENGTH(n_) != naxes)
     zff_raise(ZFF_EINTERNAL, "inconsistent shape arguments");
 
-  size_t shape[ZFF_MAXDIM], tgt[ZFF_MAXDIM], oshape[ZFF_MAXDIM], len[ZFF_MAXDIM];
-  int axes[ZFF_MAXDIM];
+  size_t *shape = ZFF_DIMS(size_t, nd), *tgt = ZFF_DIMS(size_t, nd);
+  size_t *oshape = ZFF_DIMS(size_t, nd), *len = ZFF_DIMS(size_t, naxes);
+  int *axes = ZFF_DIMS(int, naxes);
   for (int i = 0; i < nd; ++i) shape[i] = tgt[i] = (size_t) REAL(dims)[i];
   for (int k = 0; k < naxes; ++k) {
     axes[k] = INTEGER(axes_)[k];
@@ -149,7 +156,7 @@ SEXP zff_fft(SEXP x, SEXP kind_, SEXP dims, SEXP axes_, SEXP n_, SEXP forward_,
   int pad = 0;
   for (int i = 0; i < nd; ++i)
     if (tgt[i] > shape[i]) pad = 1;
-  ptrdiff_t istride[ZFF_MAXDIM];
+  ptrdiff_t *istride = ZFF_DIMS(ptrdiff_t, nd);
   const double *in = in_complex ? (const double *) COMPLEX(x) : REAL(x);
   SEXP tmp = R_NilValue;
   if (pad) {
@@ -203,12 +210,13 @@ SEXP zff_r2r(SEXP x, SEXP kind_, SEXP dims, SEXP axes_, SEXP n_, SEXP type_,
   const int nd = LENGTH(dims), naxes = LENGTH(axes_);
   const int inorm = Rf_asInteger(inorm_), ortho = Rf_asLogical(ortho_);
   const int nthreads = Rf_asInteger(nthreads_);
-  if (TYPEOF(x) != REALSXP || nd < 1 || nd > ZFF_MAXDIM || naxes < 1 ||
-      naxes > nd || LENGTH(n_) != naxes)
+  if (TYPEOF(x) != REALSXP || nd < 1 || naxes < 1 || naxes > nd ||
+      LENGTH(n_) != naxes)
     zff_raise(ZFF_EINTERNAL, "inconsistent shape arguments");
 
-  size_t shape[ZFF_MAXDIM], tgt[ZFF_MAXDIM], len[ZFF_MAXDIM];
-  int axes[ZFF_MAXDIM];
+  size_t *shape = ZFF_DIMS(size_t, nd), *tgt = ZFF_DIMS(size_t, nd);
+  size_t *len = ZFF_DIMS(size_t, naxes);
+  int *axes = ZFF_DIMS(int, naxes);
   for (int i = 0; i < nd; ++i) shape[i] = tgt[i] = (size_t) REAL(dims)[i];
   for (int k = 0; k < naxes; ++k) {
     axes[k] = INTEGER(axes_)[k];
@@ -225,7 +233,7 @@ SEXP zff_r2r(SEXP x, SEXP kind_, SEXP dims, SEXP axes_, SEXP n_, SEXP type_,
   int pad = 0;
   for (int i = 0; i < nd; ++i)
     if (tgt[i] > shape[i]) pad = 1;
-  ptrdiff_t istride[ZFF_MAXDIM];
+  ptrdiff_t *istride = ZFF_DIMS(ptrdiff_t, nd);
   const double *in = REAL(x);
   if (pad) {
     SEXP tmp = PROTECT(Rf_allocVector(REALSXP, (R_xlen_t) ntgt));

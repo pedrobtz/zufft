@@ -1,10 +1,13 @@
 // libFuzzer target for zufft's C table (design §7, §10): arbitrary
 // layouts, shapes, strides, axes, types and buffer offsets go through every
 // member, the f32 ones included. The table must return a status, never
-// crash, read or write out of bounds, or overflow. Built by r-actions' fuzz.yml with ASan and UBSan
+// crash, read or write out of bounds, or overflow; a successful c2c on any
+// view must equal the same transform on a dense copy (#60). Built by r-actions' fuzz.yml with ASan and UBSan
 // from src/zff_*.cpp, without R.
 #include <cstddef>
 #include <cstdint>
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -26,6 +29,30 @@ struct reader {
 };
 
 constexpr size_t kBuf = 4096; /* doubles per buffer */
+
+/* Copies the complex elements a layout views into a dense column-major
+ * buffer (#60's oracle: the same transform on a dense copy). */
+std::vector<double> gather(const double *p, int nd, const size_t *shape,
+                           const ptrdiff_t *stride) {
+  size_t n = 1;
+  for (int i = 0; i < nd; ++i) n *= shape[i];
+  std::vector<double> out(2 * n);
+  std::vector<size_t> idx(size_t(nd), 0);
+  for (size_t k = 0; k < n; ++k) {
+    ptrdiff_t off = 0, dense = 1;
+    for (int i = 0; i < nd; ++i) {
+      off += ptrdiff_t(idx[size_t(i)]) * (stride ? stride[i] : dense);
+      dense *= ptrdiff_t(shape[i]);
+    }
+    out[2 * k] = p[2 * off];
+    out[2 * k + 1] = p[2 * off + 1];
+    for (int i = 0; i < nd; ++i) {
+      if (++idx[size_t(i)] < shape[i]) break;
+      idx[size_t(i)] = 0;
+    }
+  }
+  return out;
+}
 
 }  // namespace
 
@@ -81,7 +108,26 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   float *of = inplace ? inf.data() : outf.data();
 
   switch (op) {
-    case 0: api->c2c(&lin, in.data(), &lout, o, naxes, axes, forward, 1.0, nthreads); break;
+    case 0: {
+      const int st = api->c2c(&lin, in.data(), &lout, o, naxes, axes, forward, 1.0, nthreads);
+      if (st == ZUFFT_OK && !inplace) {
+        /* The view's result must be the dense copy's result, within
+         * design §10's tolerance (several axes may round differently). */
+        std::vector<double> din = gather(in.data(), ndim, shape_in, lin.stride);
+        std::vector<double> got = gather(o, ndim, shape_out, lout.stride);
+        std::vector<double> want(din.size());
+        zufft_layout dl = {ndim, shape_in, nullptr};
+        if (api->c2c(&dl, din.data(), &dl, want.data(), naxes, axes, forward, 1.0, 1) != ZUFFT_OK)
+          __builtin_trap();
+        double mx = 1, err = 0;
+        for (size_t i = 0; i < want.size(); ++i) {
+          mx = std::max(mx, std::fabs(want[i]));
+          err = std::max(err, std::fabs(got[i] - want[i]));
+        }
+        if (err > 1e-12 * mx) __builtin_trap();
+      }
+      break;
+    }
     case 1: api->r2c(&lin, in.data(), &lout, o, naxes, axes, forward, 1.0, nthreads); break;
     case 2: api->c2r(&lin, in.data(), &lout, o, naxes, axes, forward, 1.0, nthreads); break;
     case 3: api->dct(&lin, in.data(), &lout, o, naxes, axes, type, 1.0, ortho, nthreads); break;

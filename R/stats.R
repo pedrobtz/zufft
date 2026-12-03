@@ -84,10 +84,12 @@ mvfft_stats <- function(z, inverse = FALSE) {
 }
 
 # z as complex with its attributes, or stats' "non-numeric argument" error.
+# fourier.c tests the storage type, not the class, so Date, POSIXct and
+# difftime are transformed (#70); factors stay rejected, deliberately.
 stats_input <- function(z, call) {
   if (
-    !(is.numeric(z) || is.complex(z) || is.logical(z)) ||
-      is.object(z) && is.factor(z)
+    !(typeof(z) %in% c("double", "integer", "logical", "complex")) ||
+      is.factor(z)
   ) {
     zufft_abort("non-numeric argument", "zufft_invalid_argument", call)
   }
@@ -96,8 +98,13 @@ stats_input <- function(z, call) {
   out
 }
 
-# fourier.c: asLogical(inverse); NA or FALSE is forward.
+# fourier.c: asLogical(inverse); NA or FALSE is forward. asLogical() gives
+# NA for anything that is not an atomic vector, a list included (#70).
 stats_forward <- function(inverse) {
-  inv <- if (length(inverse)) as.logical(inverse[[1]]) else NA
+  inv <- if (is.atomic(inverse) && length(inverse)) {
+    as.logical(inverse[[1]])
+  } else {
+    NA
+  }
   is.na(inv) || !inv
 }

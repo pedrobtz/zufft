@@ -101,3 +101,64 @@ test_that("many short threaded calls complete", {
   }
   expect_true(ok)
 })
+
+test_that("a failed C-table call leaves the gate and pool usable (#61)", {
+  zc <- local_consumer()
+  withr::local_seed(611)
+  m <- matrix(rnorm(256 * 64), 256)
+  want <- fft_c2c(m, axes = 1, workers = 1)
+  expect_threads_equal(fft_c2c(m, axes = 1, workers = 2), want)
+  # every contract case past the first fails inside the table
+  r <- zc$contract()
+  expect_identical(r[["null_data"]], 1L)
+  expect_threads_equal(fft_c2c(m, axes = 1, workers = 2), want)
+  # the fixture has no consumer threads on Windows (zc_concurrent() is NA)
+  if (.Platform$OS.type != "windows") {
+    expect_true(zc$concurrent(2, 5))
+  }
+  expect_threads_equal(fft_c2c(m, axes = 1, workers = 2), want)
+})
+
+test_that("unloading and reloading with the pool alive keeps transforms right (#61)", {
+  skip_on_cran()
+  skip_on_os("windows")
+  inc <- system.file("include", "zufft.h", package = "zufft")
+  skip_if(
+    !nzchar(inc) || grepl("/inst/include/zufft.h$", inc),
+    "zufft is loaded from source; the child needs an installed copy"
+  )
+  lib <- dirname(system.file(package = "zufft"))
+  skip_if(
+    grepl("vgpreload", Sys.getenv("LD_PRELOAD")),
+    "running under valgrind"
+  )
+  script <- withr::local_tempfile(fileext = ".R")
+  writeLines(
+    c(
+      sprintf(".libPaths(c(%s, .libPaths()))", deparse(lib)),
+      "set.seed(612)",
+      "m <- matrix(rnorm(256 * 64), 256)",
+      "want <- zufft::fft_c2c(m, axes = 1)",
+      "a <- zufft::fft_c2c(m, axes = 1, workers = 2)", # pool alive
+      "unloadNamespace('zufft')", # .onUnload: shutdown
+      "p1 <- zufft::zufft_info()$pool_size", # reloaded: fresh
+      "b <- zufft::fft_c2c(m, axes = 1, workers = 2)",
+      "unloadNamespace('zufft')",
+      "p2 <- zufft::zufft_info()$pool_size",
+      "c <- zufft::fft_c2c(m, axes = 1, workers = 2)",
+      "dlls <- names(getLoadedDLLs())",
+      "unloadNamespace('zufft')",
+      "cat(identical(a, want), identical(b, want), identical(c, want),",
+      "    p1 == 1, p2 == 1, 'zufft' %in% dlls, !'zufft' %in% names(getLoadedDLLs()),",
+      "    sep = ',')"
+    ),
+    script
+  )
+  out <- system2(
+    file.path(R.home("bin"), "Rscript"),
+    shQuote(script),
+    stdout = TRUE,
+    stderr = TRUE
+  )
+  expect_identical(tail(out, 1), "TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE")
+})

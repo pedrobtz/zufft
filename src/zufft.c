@@ -91,6 +91,21 @@ static SEXP zff_probe(SEXP what) {
   return Rf_ScalarInteger(st);
 }
 
+int zff_api_resolve(int nthreads);
+
+/* Test hook: the C table's resolved thread count (#72). */
+static SEXP zff_resolve(SEXP n) {
+  return Rf_ScalarInteger(zff_api_resolve(Rf_asInteger(n)));
+}
+
+/* Joins the pool's workers; called from .onUnload() (#75), because R finds
+ * R_unload_zufft only through dynamic lookup, which R_init_zufft turns
+ * off. */
+static SEXP zff_shutdown(void) {
+  zff_pool_shutdown();
+  return R_NilValue;
+}
+
 static const R_CallMethodDef call_methods[] = {
   {"zff_info", (DL_FUNC) &zff_info, 0},
   {"zff_scratch_c2c_call", (DL_FUNC) &zff_scratch_c2c, 2},
@@ -100,11 +115,14 @@ static const R_CallMethodDef call_methods[] = {
   {"zff_lengths_call", (DL_FUNC) &zff_lengths, 3},
   {"zff_set_workers_call", (DL_FUNC) &zff_set_workers, 1},
   {"zff_probe_call", (DL_FUNC) &zff_probe, 1},
+  {"zff_resolve_call", (DL_FUNC) &zff_resolve, 1},
+  {"zff_shutdown_call", (DL_FUNC) &zff_shutdown, 0},
   {NULL, NULL, 0}
 };
 
 /* Joins the pool's threads before the shared object can go away
- * (design §6.5). */
+ * (design §6.5). R calls it only when dynamic lookup is on, which it is
+ * not here; .onUnload() does the same through zff_shutdown_call (#75). */
 void attribute_visible R_unload_zufft(DllInfo *dll) {
   (void) dll;
   zff_pool_shutdown();

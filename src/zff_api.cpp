@@ -4,6 +4,7 @@
  * request, and calls the same shim function the R glue uses, so the two
  * paths cannot drift. Nothing here calls R. */
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
@@ -28,6 +29,19 @@ zff_layout convert(const zufft_layout *l) {
   return out;
 }
 
+/* _R_CHECK_LIMIT_CORES_ set to anything but "false" in any case, as
+ * limit_cores() in R/workers.R reads it (#72). */
+bool limit_cores() {
+  const char *lim = std::getenv("_R_CHECK_LIMIT_CORES_");
+  if (!lim || !*lim) return false;
+  static const char f[] = "false";
+  for (std::size_t i = 0;; ++i) {
+    const char c = char(std::tolower(static_cast<unsigned char>(lim[i])));
+    if (c != f[i]) return true;
+    if (c == '\0') return false;
+  }
+}
+
 /* nthreads as in design §6.5: 0 is the session default from fft_workers(),
  * -k is all available cores but k - 1; capped at the cores and at 2 when
  * _R_CHECK_LIMIT_CORES_ is set. */
@@ -36,9 +50,7 @@ int resolve(int nthreads) {
   const int cores = int(std::min<size_t>(zff_hardware_threads(), 1 << 20));
   if (n < 0) n = std::max(1, cores + 1 + n);
   n = std::min(n, cores);
-  const char *lim = std::getenv("_R_CHECK_LIMIT_CORES_");
-  if (lim && *lim && std::strcmp(lim, "false") != 0 && std::strcmp(lim, "FALSE") != 0)
-    n = std::min(n, 2);
+  if (limit_cores()) n = std::min(n, 2);
   return std::max(n, 1);
 }
 
@@ -124,6 +136,10 @@ static_assert(offsetof(zufft_api, c2c_f) == ZUFFT_API_V1_SIZE,
               "the f32 members must follow the 0.1.0 table");
 
 }  // namespace
+
+/* Test hook: the thread count the table resolves for `nthreads`, so tests
+ * can compare it with resolve_workers() in R (#72). */
+extern "C" int zff_api_resolve(int nthreads) { return resolve(nthreads); }
 
 /* Registered as "zufft_api_v1" with R_RegisterCCallable (zufft.c). */
 extern "C" const zufft_api *zff_api_v1(void) { return &table; }

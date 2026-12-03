@@ -542,7 +542,10 @@ the output, not `NA_real_`. `stats::fft()` behaves the same way
   persistent multithreading is disabled on that leg; a process-id check by
   itself is not accepted as fork safety.
 - `R_unload_zufft` takes the entry gate and joins every worker before the
-  shared library can be unloaded. Calls through a cached C table after the
+  shared library can be unloaded. *Corrected 2026-12-03 (#75):* R finds
+  `R_unload_<pkg>` only by dynamic lookup, which `R_init_zufft` turns off,
+  so it never ran; `.onUnload()` now calls `zff_pool_shutdown()` through a
+  registered routine and then unloads the DLL. Calls through a cached C table after the
   provider unloads remain invalid, as with any `R_GetCCallable` API.
 - **As built (Stage 6, `src/zff_pool.cpp`).** The pool is a FIFO of tasks
   served by `std::thread` workers waiting on one condition variable; ducc0
