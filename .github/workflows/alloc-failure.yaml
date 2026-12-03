@@ -1,0 +1,24 @@
+# Allocation-failure injection (shared assurance rules, #58): r-actions'
+# alloc-failure.yml runs tools/alloc-exercise.R once per allocation,
+# failing a different one each time. A failure inside zufft must surface
+# as R's allocation error or zufft's classed out-of-memory error, never a
+# crash or a wrong result.
+on:
+  schedule:
+    - cron: "50 1 * * 0"
+  workflow_dispatch:
+
+name: alloc-failure
+
+permissions:
+  contents: read
+
+jobs:
+  alloc-failure:
+    uses: pedrobtz/r-actions/.github/workflows/alloc-failure.yml@v1
+    with:
+      run: Rscript tools/alloc-exercise.R
+      expect-pattern: "cannot allocate|memory exhausted|out of memory|zufft_engine_error"
+      target-pattern: "out of memory"
+      ignore-crash-pattern: "^ 1: (grepl?|sub|gsub|strsplit|gzfile)\\("
+      max-allocations: 300

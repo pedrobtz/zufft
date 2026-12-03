@@ -1,0 +1,26 @@
+# Mutation testing of zufft's own C++ (shared assurance rules, #59):
+# r-actions' mutation.yml mutates src/zff_*.cpp with Mull and runs
+# tools/ctest/ctest_table, the C table's test without R, against each
+# mutant. Survivors are reported and read, never gated. Vendored ducc0 and
+# the test itself are not mutated.
+on:
+  schedule:
+    - cron: "45 1 * * 0"
+  workflow_dispatch:
+
+name: mutation
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    uses: pedrobtz/r-actions/.github/workflows/mutation.yml@v1
+    with:
+      build: CXX="$MULL_CC" CXXFLAGS="" tools/ctest/build
+      tests: tools/ctest/ctest_table
+      include: |
+        .*/src/zff_[^/]*\.cpp
+      exclude: |
+        .*/ducc0/.*
+        .*/tools/.*
