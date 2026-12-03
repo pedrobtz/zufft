@@ -41,3 +41,17 @@ test_that("bad values are rejected", {
   expect_error(fft_workers(c(1, 2)), class = "zufft_invalid_argument")
   expect_identical(fft_workers(), 1L)
 })
+
+test_that("the R route and the C table read _R_CHECK_LIMIT_CORES_ alike (#72)", {
+  skip_if(zufft_state$cores < 3, "needs more than two cores to tell")
+  for (v in c("", "false", "FALSE", "False", "fAlSe", "TRUE", "1", "falsey")) {
+    withr::local_envvar(`_R_CHECK_LIMIT_CORES_` = v)
+    for (w in c(-1L, 3L, 1000L)) {
+      expect_identical(
+        .Call(zff_resolve_call, w),
+        resolve_workers(w),
+        label = paste0("'", v, "', workers = ", w)
+      )
+    }
+  }
+})

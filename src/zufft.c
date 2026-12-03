@@ -91,6 +91,13 @@ static SEXP zff_probe(SEXP what) {
   return Rf_ScalarInteger(st);
 }
 
+int zff_api_resolve(int nthreads);
+
+/* Test hook: the C table's resolved thread count (#72). */
+static SEXP zff_resolve(SEXP n) {
+  return Rf_ScalarInteger(zff_api_resolve(Rf_asInteger(n)));
+}
+
 static const R_CallMethodDef call_methods[] = {
   {"zff_info", (DL_FUNC) &zff_info, 0},
   {"zff_scratch_c2c_call", (DL_FUNC) &zff_scratch_c2c, 2},
@@ -100,6 +107,7 @@ static const R_CallMethodDef call_methods[] = {
   {"zff_lengths_call", (DL_FUNC) &zff_lengths, 3},
   {"zff_set_workers_call", (DL_FUNC) &zff_set_workers, 1},
   {"zff_probe_call", (DL_FUNC) &zff_probe, 1},
+  {"zff_resolve_call", (DL_FUNC) &zff_resolve, 1},
   {NULL, NULL, 0}
 };
 
