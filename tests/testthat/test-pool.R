@@ -162,3 +162,12 @@ test_that("unloading and reloading with the pool alive keeps transforms right (#
   )
   expect_identical(tail(out, 1), "TRUE,TRUE,TRUE,TRUE,TRUE,TRUE,TRUE")
 })
+
+test_that("a failed allocation while the pool grows is out of memory, not a thread error (#80)", {
+  expect_null(.Call(zff_pool_probe_call, 0L))
+  # bad_alloc: the same condition as every other allocation failure
+  expect_error(.Call(zff_pool_probe_call, 4L), class = "zufft_engine_error")
+  # a thread that could not start, or anything else, stays a thread error
+  expect_error(.Call(zff_pool_probe_call, 5L), class = "zufft_thread_error")
+  expect_error(.Call(zff_pool_probe_call, 7L), class = "zufft_thread_error")
+})

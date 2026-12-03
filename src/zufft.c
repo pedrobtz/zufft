@@ -91,6 +91,15 @@ static SEXP zff_probe(SEXP what) {
   return Rf_ScalarInteger(st);
 }
 
+int zff_pool_status_probe(int what);
+
+/* Test hook: the condition a failure while the pool grows raises (#80). */
+static SEXP zff_pool_probe(SEXP what) {
+  int st = zff_pool_status_probe(Rf_asInteger(what));
+  if (st != 0) zff_raise(st, zff_message());
+  return R_NilValue;
+}
+
 int zff_api_resolve(int nthreads);
 
 /* Test hook: the C table's resolved thread count (#72). */
@@ -115,6 +124,7 @@ static const R_CallMethodDef call_methods[] = {
   {"zff_lengths_call", (DL_FUNC) &zff_lengths, 3},
   {"zff_set_workers_call", (DL_FUNC) &zff_set_workers, 1},
   {"zff_probe_call", (DL_FUNC) &zff_probe, 1},
+  {"zff_pool_probe_call", (DL_FUNC) &zff_pool_probe, 1},
   {"zff_resolve_call", (DL_FUNC) &zff_resolve, 1},
   {"zff_shutdown_call", (DL_FUNC) &zff_shutdown, 0},
   {NULL, NULL, 0}
