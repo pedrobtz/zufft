@@ -67,7 +67,7 @@ shape_t get_shape(const zff_layout *l) {
 /* Strides in elements; NULL means dense column-major. Checks that every
  * byte the view can reach is addressable with ptrdiff_t, for elements of
  * `elsize` bytes. */
-stride_t get_stride(const zff_layout *l, const shape_t &shape, std::size_t elsize = 16) {
+stride_t get_stride(const zff_layout *l, const shape_t &shape, std::size_t elsize) {
   const std::size_t nd = shape.size();
   stride_t stride(nd);
   const auto pmax = std::size_t(std::numeric_limits<std::ptrdiff_t>::max()) / elsize;
@@ -195,46 +195,49 @@ template <typename F>
   return n;
 }
 
-/* A complex input buffer as ducc0 sees it: viewed in place (zero-copy) or
- * copied into genuine std::complex<double> storage (marshal). */
+/* A complex input buffer of (re, im) pairs of T as ducc0 sees it: viewed in
+ * place (zero-copy) or copied into genuine std::complex<T> storage
+ * (marshal). */
+template <typename T>
 class complex_in {
  public:
-  complex_in(const double *p, const shape_t &shape, const stride_t &stride)
+  complex_in(const T *p, const shape_t &shape, const stride_t &stride)
 #ifdef ZFF_COMPLEX_MARSHAL
       : buf_(count(shape)),
         view_(buf_.data(), shape, dense_stride(shape)) {
     const stride_t dense = dense_stride(shape);
     for_each_offset(shape, stride, dense, [&](std::ptrdiff_t oi, std::ptrdiff_t ob) {
-      buf_[std::size_t(ob)] = cplx(p[2 * oi], p[2 * oi + 1]);
+      buf_[std::size_t(ob)] = std::complex<T>(p[2 * oi], p[2 * oi + 1]);
     });
   }
 #else
-      : view_(reinterpret_cast<const cplx *>(p), shape, stride) {
+      : view_(reinterpret_cast<const std::complex<T> *>(p), shape, stride) {
   }
 #endif
-  const cfmav<cplx> &view() const { return view_; }
+  const cfmav<std::complex<T>> &view() const { return view_; }
 
  private:
 #ifdef ZFF_COMPLEX_MARSHAL
-  std::vector<cplx> buf_;
+  std::vector<std::complex<T>> buf_;
 #endif
-  cfmav<cplx> view_;
+  cfmav<std::complex<T>> view_;
 };
 
 /* A complex output buffer as ducc0 sees it; finish() copies a marshalled
  * result back. */
+template <typename T>
 class complex_out {
  public:
-  complex_out(double *p, const shape_t &shape, const stride_t &stride)
+  complex_out(T *p, const shape_t &shape, const stride_t &stride)
 #ifdef ZFF_COMPLEX_MARSHAL
       : p_(p), shape_(shape), stride_(stride), buf_(count(shape)),
         view_(buf_.data(), shape, dense_stride(shape)) {
   }
 #else
-      : view_(reinterpret_cast<cplx *>(p), shape, stride) {
+      : view_(reinterpret_cast<std::complex<T> *>(p), shape, stride) {
   }
 #endif
-  const vfmav<cplx> &view() const { return view_; }
+  const vfmav<std::complex<T>> &view() const { return view_; }
   void finish() {
 #ifdef ZFF_COMPLEX_MARSHAL
     const stride_t dense = dense_stride(shape_);
@@ -247,12 +250,12 @@ class complex_out {
 
  private:
 #ifdef ZFF_COMPLEX_MARSHAL
-  double *p_;
+  T *p_;
   shape_t shape_;
   stride_t stride_;
-  std::vector<cplx> buf_;
+  std::vector<std::complex<T>> buf_;
 #endif
-  vfmav<cplx> view_;
+  vfmav<std::complex<T>> view_;
 };
 
 int finish_ok() {
@@ -282,22 +285,28 @@ extern "C" const char *zff_complex_path(void) {
 #endif
 }
 
-extern "C" int zff_c2c(const zff_layout *lin, const double *in,
-                       const zff_layout *lout, double *out, int naxes,
-                       const int *axes, int forward, double fct, int nthreads) {
+namespace {
+
+/* The Fourier transforms for real type T (double for R and the v1 members,
+ * float for the f32 members): T-sized real elements, 2 T complex ones. The
+ * scale is computed in double by the caller and rounded once to T. */
+template <typename T>
+int c2c_impl(const zff_layout *lin, const T *in, const zff_layout *lout, T *out,
+             int naxes, const int *axes, int forward, double fct, int nthreads) {
+  constexpr std::size_t cx = 2 * sizeof(T);
   try {
     if (!in || !out) fail(ZFF_EINVAL, "NULL data pointer");
     const shape_t shape = get_shape(lin);
     if (get_shape(lout) != shape) fail(ZFF_ESHAPE, "input and output shapes differ");
-    const stride_t sin = get_stride(lin, shape), sout = get_stride(lout, shape);
+    const stride_t sin = get_stride(lin, shape, cx), sout = get_stride(lout, shape, cx);
     const shape_t ax = get_axes(naxes, axes, shape.size());
     check_no_self_overlap(shape, sout);
-    check_overlap(in, 16 * extent(shape, sin), out, 16 * extent(shape, sout),
+    check_overlap(in, cx * extent(shape, sin), out, cx * extent(shape, sout),
                   in == out && sin == sout, true);
-    complex_in cin(in, shape, sin);
-    complex_out cout(out, shape, sout);
+    complex_in<T> cin(in, shape, sin);
+    complex_out<T> cout(out, shape, sout);
     call_gate gate(nthreads);
-    ducc0::c2c(cin.view(), cout.view(), ax, forward != 0, fct, nthreads_of(nthreads));
+    ducc0::c2c(cin.view(), cout.view(), ax, forward != 0, T(fct), nthreads_of(nthreads));
     cout.finish();
     return finish_ok();
   } catch (const zff_error &e) {
@@ -307,22 +316,23 @@ extern "C" int zff_c2c(const zff_layout *lin, const double *in,
   }
 }
 
-extern "C" int zff_r2c(const zff_layout *lin, const double *in,
-                       const zff_layout *lout, double *out, int naxes,
-                       const int *axes, int forward, double fct, int nthreads) {
+template <typename T>
+int r2c_impl(const zff_layout *lin, const T *in, const zff_layout *lout, T *out,
+             int naxes, const int *axes, int forward, double fct, int nthreads) {
+  constexpr std::size_t re = sizeof(T), cx = 2 * sizeof(T);
   try {
     if (!in || !out) fail(ZFF_EINVAL, "NULL data pointer");
     const shape_t shape = get_shape(lin);
     const shape_t ax = get_axes(naxes, axes, shape.size());
     const shape_t oshape = half_shape(shape, ax);
     if (get_shape(lout) != oshape) fail(ZFF_ESHAPE, "output shape must halve the last axis");
-    const stride_t sin = get_stride(lin, shape, 8), sout = get_stride(lout, oshape);
+    const stride_t sin = get_stride(lin, shape, re), sout = get_stride(lout, oshape, cx);
     check_no_self_overlap(oshape, sout);
-    check_overlap(in, 8 * extent(shape, sin), out, 16 * extent(oshape, sout), false, false);
-    const cfmav<double> vin(in, shape, sin);
-    complex_out cout(out, oshape, sout);
+    check_overlap(in, re * extent(shape, sin), out, cx * extent(oshape, sout), false, false);
+    const cfmav<T> vin(in, shape, sin);
+    complex_out<T> cout(out, oshape, sout);
     call_gate gate(nthreads);
-    ducc0::r2c(vin, cout.view(), ax, forward != 0, fct, nthreads_of(nthreads));
+    ducc0::r2c(vin, cout.view(), ax, forward != 0, T(fct), nthreads_of(nthreads));
     cout.finish();
     return finish_ok();
   } catch (const zff_error &e) {
@@ -332,28 +342,67 @@ extern "C" int zff_r2c(const zff_layout *lin, const double *in,
   }
 }
 
-extern "C" int zff_c2r(const zff_layout *lin, const double *in,
-                       const zff_layout *lout, double *out, int naxes,
-                       const int *axes, int forward, double fct, int nthreads) {
+template <typename T>
+int c2r_impl(const zff_layout *lin, const T *in, const zff_layout *lout, T *out,
+             int naxes, const int *axes, int forward, double fct, int nthreads) {
+  constexpr std::size_t re = sizeof(T), cx = 2 * sizeof(T);
   try {
     if (!in || !out) fail(ZFF_EINVAL, "NULL data pointer");
     const shape_t oshape = get_shape(lout);
     const shape_t ax = get_axes(naxes, axes, oshape.size());
     const shape_t shape = half_shape(oshape, ax);
     if (get_shape(lin) != shape) fail(ZFF_ESHAPE, "input shape must be the halved output shape");
-    const stride_t sin = get_stride(lin, shape), sout = get_stride(lout, oshape, 8);
+    const stride_t sin = get_stride(lin, shape, cx), sout = get_stride(lout, oshape, re);
     check_no_self_overlap(oshape, sout);
-    check_overlap(in, 16 * extent(shape, sin), out, 8 * extent(oshape, sout), false, false);
-    complex_in cin(in, shape, sin);
-    const vfmav<double> vout(out, oshape, sout);
+    check_overlap(in, cx * extent(shape, sin), out, re * extent(oshape, sout), false, false);
+    complex_in<T> cin(in, shape, sin);
+    const vfmav<T> vout(out, oshape, sout);
     call_gate gate(nthreads);
-    ducc0::c2r(cin.view(), vout, ax, forward != 0, fct, nthreads_of(nthreads));
+    ducc0::c2r(cin.view(), vout, ax, forward != 0, T(fct), nthreads_of(nthreads));
     return finish_ok();
   } catch (const zff_error &e) {
     return finish_error(e);
   } catch (...) {
     return zff_status_from_exception();
   }
+}
+
+}  // namespace
+
+extern "C" int zff_c2c(const zff_layout *lin, const double *in,
+                       const zff_layout *lout, double *out, int naxes,
+                       const int *axes, int forward, double fct, int nthreads) {
+  return c2c_impl(lin, in, lout, out, naxes, axes, forward, fct, nthreads);
+}
+
+extern "C" int zff_r2c(const zff_layout *lin, const double *in,
+                       const zff_layout *lout, double *out, int naxes,
+                       const int *axes, int forward, double fct, int nthreads) {
+  return r2c_impl(lin, in, lout, out, naxes, axes, forward, fct, nthreads);
+}
+
+extern "C" int zff_c2r(const zff_layout *lin, const double *in,
+                       const zff_layout *lout, double *out, int naxes,
+                       const int *axes, int forward, double fct, int nthreads) {
+  return c2r_impl(lin, in, lout, out, naxes, axes, forward, fct, nthreads);
+}
+
+extern "C" int zff_c2c_f(const zff_layout *lin, const float *in,
+                         const zff_layout *lout, float *out, int naxes,
+                         const int *axes, int forward, double fct, int nthreads) {
+  return c2c_impl(lin, in, lout, out, naxes, axes, forward, fct, nthreads);
+}
+
+extern "C" int zff_r2c_f(const zff_layout *lin, const float *in,
+                         const zff_layout *lout, float *out, int naxes,
+                         const int *axes, int forward, double fct, int nthreads) {
+  return r2c_impl(lin, in, lout, out, naxes, axes, forward, fct, nthreads);
+}
+
+extern "C" int zff_c2r_f(const zff_layout *lin, const float *in,
+                         const zff_layout *lout, float *out, int naxes,
+                         const int *axes, int forward, double fct, int nthreads) {
+  return c2r_impl(lin, in, lout, out, naxes, axes, forward, fct, nthreads);
 }
 
 /* Complex transform of real input, as SciPy's c2c_sym_internal does it: a
@@ -368,12 +417,12 @@ extern "C" int zff_c2c_real(const zff_layout *lin, const double *in,
     if (!in || !out) fail(ZFF_EINVAL, "NULL data pointer");
     const shape_t shape = get_shape(lin);
     if (get_shape(lout) != shape) fail(ZFF_ESHAPE, "input and output shapes differ");
-    const stride_t sin = get_stride(lin, shape, 8), sout = get_stride(lout, shape);
+    const stride_t sin = get_stride(lin, shape, 8), sout = get_stride(lout, shape, 16);
     const shape_t ax = get_axes(naxes, axes, shape.size());
     check_no_self_overlap(shape, sout);
     check_overlap(in, 8 * extent(shape, sin), out, 16 * extent(shape, sout), false, false);
     const cfmav<double> vin(in, shape, sin);
-    complex_out cout(out, shape, sout);
+    complex_out<double> cout(out, shape, sout);
     const vfmav<cplx> half(cout.view().data(), half_shape(shape, ax), cout.view().stride());
     call_gate gate(nthreads);
     ducc0::r2c(vin, half, ax, forward != 0, fct, nthreads_of(nthreads));

@@ -1,5 +1,11 @@
 # zufft (development version)
 
+* The C table in `inst/include/zufft.h` gains single-precision members,
+  `c2c_f()`, `r2c_f()` and `c2r_f()`, for consumers whose data are `float`
+  (#31). They are appended, so consumers built against 0.1.0 are
+  unaffected; `ZUFFT_HAS(api, c2c_f)` tells a consumer whether the loaded
+  zufft has them, and `zufft_api_get()` now accepts a 0.1.0 table.
+
 # zufft 0.1.0
 
 First release.

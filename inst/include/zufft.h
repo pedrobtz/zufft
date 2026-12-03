@@ -20,7 +20,7 @@
  * for complex ones. A NULL stride means dense column-major (R's layout).
  *
  * The table is append-only: new members go at the end and struct_size tells
- * a consumer which exist. A layout change would register "zufft_api_v2".
+ * a consumer which exist (ZUFFT_HAS). The f32 members need zufft >= 0.2.0. A layout change would register "zufft_api_v2".
  * Define ZUFFT_NO_R before including this header to use the types and
  * zufft_scale() without R's headers (zufft's own fuzzing does); it leaves
  * out zufft_api_get().
@@ -101,8 +101,32 @@ typedef struct {
   /* This thread's last failure message, "" after a success. Copy it before
    * the next call on this thread. */
   const char *(*message)(void);
+  /* Appended in zufft 0.2.0; check with ZUFFT_HAS(api, c2c_f) first.
+   * Single-precision c2c, r2c and c2r: the same contracts as above on
+   * float buffers, complex ones as (re, im) pairs of float (C99 float
+   * _Complex, std::complex<float>). Strides count float elements or pairs.
+   * fct is given in double and rounded once to float. */
+  int (*c2c_f)(const zufft_layout *lin, const float *in,
+               const zufft_layout *lout, float *out,
+               int naxes, const int *axes, int forward,
+               double fct, int nthreads);
+  int (*r2c_f)(const zufft_layout *lin, const float *in,
+               const zufft_layout *lout, float *out,
+               int naxes, const int *axes, int forward,
+               double fct, int nthreads);
+  int (*c2r_f)(const zufft_layout *lin, const float *in,
+               const zufft_layout *lout, float *out,
+               int naxes, const int *axes, int forward,
+               double fct, int nthreads);
   /* ... appended over time ... */
 } zufft_api;
+/* Whether the provider's table has `member`: true when its struct_size
+ * reaches past the member. Members up to message() are always there. */
+#define ZUFFT_HAS(api, member) \
+  ((api)->struct_size >= offsetof(zufft_api, member) + sizeof((api)->member))
+/* The size of the first table, zufft 0.1.0: through message(). */
+#define ZUFFT_API_V1_SIZE \
+  (offsetof(zufft_api, message) + sizeof(const char *(*)(void)))
 
 /* SciPy's normalisations. */
 typedef enum {
@@ -138,14 +162,15 @@ static inline int zufft_scale(zufft_norm norm, int naxes, const size_t *len,
 
 /* Resolves zufft's table through R_GetCCallable. Call on the R thread, with
  * zufft loaded (R_GetCCallable signals an R error otherwise). Returns NULL
- * if the provider's table is older than this header or of another ABI. */
+ * if the table is of another ABI or smaller than zufft 0.1.0's; members
+ * appended later may be missing, so test them with ZUFFT_HAS(). */
 #ifndef ZUFFT_NO_R
 static inline const zufft_api *zufft_api_get(void) {
   typedef const zufft_api *(*zufft_getter)(void);
   zufft_getter get = (zufft_getter) R_GetCCallable("zufft", "zufft_api_v1");
   const zufft_api *api = get ? get() : NULL;
   if (api == NULL || api->abi_version != ZUFFT_ABI_VERSION ||
-      api->struct_size < sizeof(zufft_api))
+      api->struct_size < ZUFFT_API_V1_SIZE)
     return NULL;
   return api;
 }

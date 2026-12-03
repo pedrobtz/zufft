@@ -16,7 +16,8 @@ int zufft_header_check(void) {
   double f = 0;
   const zufft_api *api = 0;
   return (int) sizeof *api + zufft_scale(ZUFFT_NORM_ORTHO, 1, n, 1, 0, &f) +
-         (api ? (int) api->abi_version : 0);
+         (api ? (int) api->abi_version + ZUFFT_HAS(api, c2r_f) : 0) +
+         (int) ZUFFT_API_V1_SIZE;
 }
 EOC
 cp "$tmp/use.c" "$tmp/use.cpp"

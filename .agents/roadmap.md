@@ -498,15 +498,16 @@ alone.
 
 - Hermitian (`hfft`, `ihfft`) and Hartley transforms: in the vendored
   subset already, no user has asked (design §2).
-- Single precision in the C table: doubles instantiation compile time
-  (design §16 question 6).
+- ~~Single precision in the C table~~: done in 0.2.0 for `c2c`, `r2c`
+  and `c2r` (#31); DCT and DST in float wait for a consumer.
 - `convolve_axis` resampling (design §2).
 - Plan or workspace objects, only if profiling shows the ten-entry cache
   and the 2^20 size limit hurt (design §2).
 - Run-time SIMD dispatch for x86-64 CRAN binaries: decided from the Stage 3
   and Stage 8 numbers (design §12.3, §16 question 3).
 - Removing the process-wide entry gate for concurrent top-level
-  transforms: needs its own concurrency design (design §6.5).
+  transforms: needs its own concurrency design (design §6.5). Not needed
+  by zulm, which makes one call per operation (#32).
 - `-fno-signed-zeros -fno-trapping-math`: only with a measured gain
   (design §16 question 8).
 - ducc0 headers through `LinkingTo` for C++ consumers (design §16
