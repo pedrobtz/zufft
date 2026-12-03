@@ -8,6 +8,14 @@ zufft_state$cores <- 1L
   zufft_state$cores <- .Call(zff_info)$hardware_threads
 }
 
+# Joins the pool's workers before R can unload the DLL (design §6.5).
+# R_unload_zufft() is not reached: R finds it only by dynamic lookup,
+# which R_init_zufft() turns off (#75).
+.onUnload <- function(libpath) {
+  .Call(zff_shutdown_call)
+  library.dynam.unload("zufft", libpath)
+}
+
 limit_cores <- function() {
   v <- Sys.getenv("_R_CHECK_LIMIT_CORES_", "")
   nzchar(v) && !identical(tolower(v), "false")
