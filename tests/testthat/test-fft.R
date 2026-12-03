@@ -318,3 +318,39 @@ test_that("bad arguments raise classed conditions", {
     c("zufft_invalid_argument", "zufft_error")
   )
 })
+
+test_that("an empty axis padded by n gives zeros on any axis (#69)", {
+  r0 <- matrix(numeric(0), 3, 0)
+  c0 <- matrix(complex(0), 3, 0)
+  expect_identical(fft_c2c(r0, axes = 2, n = 4), matrix(0i, 3, 4))
+  expect_identical(fft_c2c(c0, axes = 2, n = 4), matrix(0i, 3, 4))
+  expect_identical(fft_r2c(r0, axes = 2, n = 4), matrix(0i, 3, 3))
+  expect_identical(fft_c2r(c0, axes = 2, n = 4), matrix(0, 3, 4))
+  expect_identical(fft_dct(r0, axes = 2, n = 4), matrix(0, 3, 4))
+  expect_identical(fft_dst(c0, axes = 2, n = 4), matrix(0i, 3, 4))
+  # the empty axis in the middle, and first (which always worked)
+  expect_identical(
+    fft_c2c(array(numeric(0), c(2, 0, 3)), axes = 2, n = 5),
+    array(0i, c(2, 5, 3))
+  )
+  expect_identical(
+    fft_c2c(matrix(numeric(0), 0, 3), axes = 1, n = 4),
+    matrix(0i, 4, 3)
+  )
+})
+
+test_that("arrays of any rank transform, 63 to 65 dimensions included (#71)", {
+  for (nd in 63:65) {
+    a <- array(c(1, 2, 3, 5), c(4, rep(1, nd - 1)))
+    want <- stats::fft(a)
+    expect_equal(fft_c2c(a), want, tolerance = 1e-14)
+    expect_equal(fft_stats(a), want, tolerance = 1e-14)
+    expect_equal(fft_c2c(a, axes = c(1, nd)), want, tolerance = 1e-14)
+    h <- fft_r2c(a)
+    expect_identical(dim(h), c(3L, rep(1L, nd - 1)))
+    expect_equal(as.vector(h), as.vector(want)[1:3], tolerance = 1e-14)
+    expect_equal(fft_c2r(h, axes = 1, n = 4), a, tolerance = 1e-14)
+    expect_equal(fft_dct(fft_dct(a), inverse = TRUE), a, tolerance = 1e-14)
+    expect_equal(fft_dst(fft_dst(a), inverse = TRUE), a, tolerance = 1e-14)
+  }
+})
