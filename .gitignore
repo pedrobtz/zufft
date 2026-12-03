@@ -21,5 +21,3 @@ docs
 /doc/
 /Meta/
 
-# Written by devtools::submit_cran(); records one submission, not the source.
-CRAN-SUBMISSION
