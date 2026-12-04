@@ -51,6 +51,7 @@
 <li>Arrays of more than 64 dimensions transform, instead of failing with an internal error (<a href="https://github.com/pedrobtz/zufft/issues/71" class="external-link">#71</a>).</li>
 <li>The C table reads <code>_R_CHECK_LIMIT_CORES_</code> case-insensitively, as the R functions do (<a href="https://github.com/pedrobtz/zufft/issues/72" class="external-link">#72</a>).</li>
 <li>Unloading zufft now joins its worker threads: <code>R_unload_zufft()</code> was never called, so on Windows reloading the package with live workers could crash R (<a href="https://github.com/pedrobtz/zufft/issues/75" class="external-link">#75</a>).</li>
+<li>Running out of memory while the thread pool grows now raises the same <code>zufft_engine_error</code> (“out of memory”) as any other allocation failure, instead of a <code>zufft_thread_error</code> (<a href="https://github.com/pedrobtz/zufft/issues/80" class="external-link">#80</a>).</li>
 </ul></div>
 </div>
     <div class="section level2">
