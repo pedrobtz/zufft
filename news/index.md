@@ -9,7 +9,10 @@
   `float` ([\#31](https://github.com/pedrobtz/zufft/issues/31)). They
   are appended, so consumers built against 0.1.0 are unaffected;
   `ZUFFT_HAS(api, c2c_f)` tells a consumer whether the loaded zufft has
-  them, and `zufft_api_get()` now accepts a 0.1.0 table.
+  them, and `zufft_api_get()` now accepts a 0.1.0 table. Their results
+  repeat for a given `nthreads` but, unlike the double members’, may
+  differ in the last bit between thread counts
+  ([\#89](https://github.com/pedrobtz/zufft/issues/89)).
 
 ### Bug fixes
 
@@ -34,6 +37,29 @@
   `zufft_engine_error` (“out of memory”) as any other allocation
   failure, instead of a `zufft_thread_error`
   ([\#80](https://github.com/pedrobtz/zufft/issues/80)).
+- [`fft_stats()`](https://pedrobtz.github.io/zufft/reference/fft_stats.md)
+  and
+  [`mvfft_stats()`](https://pedrobtz.github.io/zufft/reference/fft_stats.md)
+  read a factor `inverse` by its integer code, as
+  [`stats::fft()`](https://rdrr.io/r/stats/fft.html) does, rather than
+  by its label ([\#85](https://github.com/pedrobtz/zufft/issues/85)).
+- The worker threads are joined however the DLL is unloaded, including
+  [`pkgload::unload()`](https://pkgload.r-lib.org/reference/unload.html)’s
+  fallback while another package imports zufft
+  ([\#86](https://github.com/pedrobtz/zufft/issues/86)).
+- After zufft is unloaded and loaded again, the C table’s `nthreads = 0`
+  follows
+  [`fft_workers()`](https://pedrobtz.github.io/zufft/reference/fft_workers.md)
+  again instead of keeping the value set before
+  ([\#88](https://github.com/pedrobtz/zufft/issues/88)).
+- A process that used several threads no longer hangs at exit when its
+  output pipe closes: the worker threads block signals, so R’s handlers
+  never run on them
+  ([\#90](https://github.com/pedrobtz/zufft/issues/90)).
+- [`fft_workers()`](https://pedrobtz.github.io/zufft/reference/fft_workers.md)
+  refuses a negative count that leaves fewer than one thread when it is
+  set, instead of making every later transform fail
+  ([\#96](https://github.com/pedrobtz/zufft/issues/96)).
 
 ## zufft 0.1.0
 
