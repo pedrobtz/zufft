@@ -44,7 +44,9 @@ bool limit_cores() {
 
 /* nthreads as in design §6.5: 0 is the session default from fft_workers(),
  * -k is all available cores but k - 1; capped at the cores and at 2 when
- * _R_CHECK_LIMIT_CORES_ is set. */
+ * _R_CHECK_LIMIT_CORES_ is set. A count below -cores is one thread, where
+ * resolve_workers() in R fails: a compiled consumer cannot know the cores
+ * of the machine it runs on (#96). */
 int resolve(int nthreads) {
   int n = nthreads == 0 ? zff_default_workers() : nthreads;
   const int cores = int(std::min<size_t>(zff_hardware_threads(), 1 << 20));

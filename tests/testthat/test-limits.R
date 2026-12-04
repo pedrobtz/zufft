@@ -1,25 +1,6 @@
 # Each limit straddled at limit - 1, limit and limit + 1 on every route that
 # reaches it (shared assurance rules; .agents/assurance.md, Limits).
 
-# Every number <= lim whose prime factors are all in `primes`, built
-# exactly in doubles (all below 2^53).
-smooth_numbers <- function(primes, lim) {
-  s <- 1
-  for (p in primes) {
-    acc <- s
-    cur <- s
-    repeat {
-      cur <- cur[cur * p <= lim] * p
-      if (!length(cur)) {
-        break
-      }
-      acc <- c(acc, cur)
-    }
-    s <- acc
-  }
-  sort(s)
-}
-
 test_that("fast lengths straddle 2^52 on both helpers and both kinds (#64)", {
   for (real in c(FALSE, TRUE)) {
     primes <- if (real) c(2, 3, 5) else c(2, 3, 5, 7, 11)
@@ -58,12 +39,12 @@ test_that("workers straddles the integer range on every route (#65)", {
   # The stored default is an int: |n| <= integer.max, nothing beyond.
   old <- fft_workers()
   withr::defer(fft_workers(old))
-  for (w in c(im - 1, im, -(im - 1), -im)) {
+  for (w in c(im - 1, im)) {
     fft_workers(w)
     expect_identical(fft_workers(), as.integer(w))
   }
   fft_workers(old)
-  for (w in c(im + 1, -(im + 1))) {
+  for (w in c(im + 1, -(im - 1), -im, -(im + 1))) {
     expect_error(fft_workers(w), class = "zufft_invalid_argument")
     expect_error(with_fft_workers(w, 1), class = "zufft_invalid_argument")
     expect_identical(fft_workers(), old)
@@ -75,6 +56,31 @@ test_that("workers straddles the integer range on every route (#65)", {
       as.integer(max(1, min(cores, if (w < 0) cores + 1 + w else w)))
     )
   }
+})
+
+test_that("negative workers straddle -cores on every route (#96)", {
+  withr::local_envvar(`_R_CHECK_LIMIT_CORES_` = "false")
+  cores <- zufft_state$cores
+  x <- c(1, 2, 4, 8)
+  want <- fft_c2c(x)
+  old <- fft_workers()
+  withr::defer(fft_workers(old))
+  # -cores is one thread on every route.
+  expect_identical(resolve_workers(-cores), 1L)
+  expect_identical(fft_c2c(x, workers = -cores), want)
+  fft_workers(-cores)
+  expect_identical(fft_workers(), as.integer(-cores))
+  expect_identical(fft_c2c(x), want)
+  fft_workers(old)
+  # Below it, R refuses at once; the C table runs one thread (design §7).
+  for (w in -(cores + 1:2)) {
+    expect_error(resolve_workers(w), class = "zufft_invalid_argument")
+    expect_error(fft_c2c(x, workers = w), class = "zufft_invalid_argument")
+    expect_error(fft_workers(w), class = "zufft_invalid_argument")
+    expect_identical(fft_workers(), old)
+    expect_identical(.Call(zff_resolve_call, as.integer(w)), 1L)
+  }
+  expect_identical(.Call(zff_resolve_call, as.integer(-cores)), 1L)
 })
 
 test_that("results past R's vector length limit are refused, before allocating (#66)", {

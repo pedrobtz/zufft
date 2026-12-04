@@ -99,10 +99,15 @@ stats_input <- function(z, call) {
 }
 
 # fourier.c: asLogical(inverse); NA or FALSE is forward. asLogical() gives
-# NA for anything that is not an atomic vector, a list included (#70).
+# NA for anything that is not an atomic vector, a list included (#70). It
+# reads a factor's integer code, not its label (#85).
 stats_forward <- function(inverse) {
-  inv <- if (is.atomic(inverse) && length(inverse)) {
-    as.logical(inverse[[1]])
+  inv <- if (is.atomic(inverse) && length(inverse) > 0L) {
+    first <- inverse[[1]]
+    if (is.factor(first)) {
+      first <- unclass(first)
+    }
+    as.logical(first)
   } else {
     NA
   }

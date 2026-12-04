@@ -57,13 +57,38 @@ test_that("r2c_f and c2r_f match the double transforms and invert each other", {
   }
 })
 
-test_that("f32 results do not depend on the number of threads", {
+test_that("f32 results repeat for a given nthreads and agree across them (#89)", {
+  # Unlike the double members, f32 results may differ in the last bit
+  # between thread counts: ducc0's float vector and scalar paths round
+  # differently, and the count decides which lines take which (design §7).
   zc <- local_consumer()
   withr::local_seed(313)
+  d <- c(37L, 1000L)
+  z <- matrix(
+    complex(real = random_f32(prod(d)), imaginary = random_f32(prod(d))),
+    d[1]
+  )
   x <- matrix(random_f32(256 * 64), 256)
-  one <- zc$f32("r2c", x, c(256L, 33L), c(0L, 1L), nthreads = 1L)
-  two <- zc$f32("r2c", x, c(256L, 33L), c(0L, 1L), nthreads = 2L)
-  expect_identical(one, two)
+  want_z <- fft_c2c(z, axes = 2)
+  for (nt in 1:4) {
+    # a strided axis: 37 lines, split unevenly over the threads
+    a <- zc$f32("c2c", z, d, 1L, nthreads = nt)
+    expect_identical(zc$f32("c2c", z, d, 1L, nthreads = nt), a)
+    expect_fft_equal_f32(a, want_z, N = d[2])
+    r <- zc$f32("r2c", x, c(256L, 33L), c(0L, 1L), nthreads = nt)
+    expect_identical(
+      zc$f32("r2c", x, c(256L, 33L), c(0L, 1L), nthreads = nt),
+      r
+    )
+    expect_fft_equal_f32(r, fft_r2c(x, axes = c(1, 2)), N = 256 * 64)
+  }
+  # the four-step 1-D path
+  n <- 131072L
+  v <- complex(real = random_f32(n), imaginary = random_f32(n))
+  want_v <- fft_c2c(v)
+  for (nt in c(1L, 3L)) {
+    expect_fft_equal_f32(zc$f32("c2c", v, n, 0L, nthreads = nt), want_v, N = n)
+  }
 })
 
 test_that("the f32 members keep the table's contract", {

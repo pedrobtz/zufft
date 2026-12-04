@@ -61,15 +61,12 @@ test_that("the table keeps its contract", {
   expect_identical(r[["shape_mismatch"]], 2L)
   expect_identical(r[["message_set"]], 1L)
   expect_identical(r[["message_cleared"]], 1L)
-  if (.Platform$OS.type != "windows") {
-    expect_identical(r[["message_thread_local"]], 1L)
-  }
+  expect_identical(r[["message_thread_local"]], 1L)
   expect_identical(r[["good_size"]], 1024L)
   expect_identical(r[["good_size_zero"]], 0L)
 })
 
 test_that("concurrent callers from several threads all succeed", {
   zc <- local_consumer()
-  skip_on_os("windows")
   expect_true(zc$concurrent(4, 50))
 })
