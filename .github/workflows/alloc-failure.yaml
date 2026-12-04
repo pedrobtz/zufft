@@ -11,8 +11,9 @@
 # minutes. 363 of them ended in zufft's own "out of memory", so fewer than
 # 100 means the sweep stopped reaching the package. The patterns allow
 # for capitalisation: R's regex compiler reports 'Out of memory', and
-# gzfile() 'Cannot allocate memory'. "could not start a thread" is the
-# pool's classed error; #80 makes a bad_alloc there "out of memory".
+# gzfile() 'Cannot allocate memory'. "could not start a thread: <reason>"
+# is the pool's classed error when pthread_create fails; a bad_alloc while
+# the pool grows is "out of memory" (#80), so the bare form fails here.
 on:
   schedule:
     - cron: "50 1 * * 0"
@@ -29,7 +30,7 @@ jobs:
     with:
       run: Rscript tools/alloc-exercise.R
       baseline-run: Rscript -e 'library(zufft)'
-      expect-pattern: "[Cc]annot allocate|memory exhausted|[Oo]ut of memory|out of virtual memory|could not start a thread"
+      expect-pattern: "[Cc]annot allocate|memory exhausted|[Oo]ut of memory|out of virtual memory|could not start a thread: "
       target-pattern: "^Error: out of memory"
       ignore-crash-pattern: "^ 1: (grepl?|sub|gsub|strsplit|gzfile)\\("
       max-allocations: 5000

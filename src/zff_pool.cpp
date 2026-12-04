@@ -18,6 +18,7 @@
  *   gate and joins every worker.
  * Nothing here calls R. */
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <atomic>
 #include <condition_variable>
@@ -25,7 +26,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
-#include <string>
+#include <new>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -205,9 +206,49 @@ thread_pool *get_active_pool() {
 
 namespace dt = ducc0::detail_threading;
 
+namespace {
+
+/* Maps the exception in flight while the pool grows to a status and sets
+ * its message. A failed allocation is ZFF_ENOMEM, as on every other path
+ * (#80); it used to fall into `...` and read as a thread error. The
+ * message is built in a fixed buffer: a std::string here could itself
+ * throw bad_alloc out of the handler. */
+int pool_status_from_exception() noexcept {
+  try {
+    throw;
+  } catch (const std::bad_alloc &) {
+    zff_set_message("out of memory");
+    return ZFF_ENOMEM;
+  } catch (const std::system_error &e) {
+    char msg[256];
+    std::snprintf(msg, sizeof msg, "could not start a thread: %s", e.what());
+    zff_set_message(msg);
+  } catch (...) {
+    zff_set_message("could not start a thread");
+  }
+  return ZFF_ETHREAD;
+}
+
+}  // namespace
+
+/* Test hook: the status a failure of each kind while the pool grows maps
+ * to (#80), through the same mapping as zff_pool_enter(). */
+extern "C" int zff_pool_status_probe(int what) {
+  try {
+    switch (what) {
+      case 4: throw std::bad_alloc();
+      case 5: throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+      case 7: throw 42;
+      default: return ZFF_OK;
+    }
+  } catch (...) {
+    return pool_status_from_exception();
+  }
+}
+
 /* Enters a top-level transform that will use up to `nthreads` threads:
  * takes the gate and grows the pool. On failure the gate is released, the
- * message set, and ZFF_ETHREAD returned. */
+ * message set, and the status returned. */
 extern "C" int zff_pool_enter(int nthreads) {
   dt::gate.lock();
   if (nthreads <= 1) return ZFF_OK;
@@ -220,14 +261,11 @@ extern "C" int zff_pool_enter(int nthreads) {
      * deadlocks the process exit (seen on pedrobtz/zufft#21). */
     dt::the_pool().grow(size_t(nthreads) - 1);
     return ZFF_OK;
-  } catch (const std::system_error &e) {
-    std::string msg = std::string("could not start a thread: ") + e.what();
-    zff_set_message(msg.c_str());
   } catch (...) {
-    zff_set_message("could not start a thread");
+    const int st = pool_status_from_exception();
+    dt::gate.unlock();
+    return st;
   }
-  dt::gate.unlock();
-  return ZFF_ETHREAD;
 }
 
 extern "C" void zff_pool_leave(void) { dt::gate.unlock(); }

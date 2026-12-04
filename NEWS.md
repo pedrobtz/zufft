@@ -22,6 +22,9 @@
 * Unloading zufft now joins its worker threads: `R_unload_zufft()` was
   never called, so on Windows reloading the package with live workers
   could crash R (#75).
+* Running out of memory while the thread pool grows now raises the same
+  `zufft_engine_error` ("out of memory") as any other allocation failure,
+  instead of a `zufft_thread_error` (#80).
 
 # zufft 0.1.0
 
