@@ -65,9 +65,13 @@ static SEXP zc_inplace_pair(SEXP z) {
   return out;
 }
 
+/* Reads another thread's message while that thread is alive: the pointer
+ * is to its thread-local storage, gone once it exits (design §7: copy it
+ * before anything else). Stores the length, or -1. */
 static void *other_thread_message(void *arg) {
-  const char **res = (const char **) arg;
-  *res = fft->message();
+  long *len = (long *) arg;
+  const char *m = fft->message();
+  *len = m == NULL ? -1 : (long) strlen(m);
   return NULL;
 }
 
@@ -118,11 +122,11 @@ static SEXP zc_contract(void) {
   r[16] = strlen(fft->message()) == 0;
   r[17] = NA_INTEGER;
   fft->c2c(NULL, buf, &l4, buf2, 1, &ax0, 1, 1.0, 1); /* fail on this thread */
-  const char *seen = NULL;
+  long seen = -1;
   pthread_t t;
   if (pthread_create(&t, NULL, other_thread_message, &seen) == 0) {
     pthread_join(t, NULL);
-    r[17] = seen != NULL && strlen(seen) == 0 && strlen(fft->message()) > 0;
+    r[17] = seen == 0 && strlen(fft->message()) > 0;
   }
   r[18] = (int) fft->good_size(1009, 0);
   r[19] = (int) fft->good_size(0, 0);
