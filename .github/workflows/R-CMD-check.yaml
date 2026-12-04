@@ -12,8 +12,8 @@ name: R-CMD-check
 
 permissions: read-all
 
-# A new push to a pull request cancels the run it supersedes. Pushes to main
-# get a group of their own, so every merge is checked and none is cancelled.
+# A new push to a pull request cancels the run it supersedes. A scheduled
+# or dispatched run gets a group of its own, so none is cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -22,6 +22,6 @@ jobs:
   R-CMD-check:
     uses: pedrobtz/r-actions/.github/workflows/r-cmd-check.yml@v1
     with:
-      # Quick on each push to a pull request, full after merge. The
-      # `full-ci` label runs the full set on a pull request before merging.
+      # Quick on each push to a pull request; full on the schedule and on
+      # dispatch. The `full-ci` label runs the full set on a pull request.
       profile: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && 'quick' || 'full' }}

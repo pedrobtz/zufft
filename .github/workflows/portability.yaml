@@ -46,7 +46,7 @@ jobs:
         timeout-minutes: 25
         run: |
           for i in $(seq 1 20); do
-            Rscript -e 'nt <- 4L; t <- system.time(x <- zufft:::zff_thread_stress(nt, 200L, 200L)); stopifnot(x == 200 * 200 * nt * (nt + 1) / 2); cat(sprintf("run %s: %.2f s\n", commandArgs(TRUE)[1], t[["elapsed"]]))' "$i"
+            Rscript -e 'nt <- 2L + as.integer(commandArgs(TRUE)[1]) %% 3L; t <- system.time(x <- zufft:::zff_thread_stress(nt, 200L, 200L)); stopifnot(x == 200 * 200 * nt * (nt + 1) / 2); cat(sprintf("run %s, %d threads: %.2f s\n", commandArgs(TRUE)[1], nt, t[["elapsed"]]))' "$i"
           done
 
   pool:

@@ -151,3 +151,28 @@ test_that("inverse is read as fourier.c's asLogical() reads it (#70)", {
     )
   }
 })
+
+test_that("a factor inverse is read by its code, as asLogical() does (#85)", {
+  z <- c(1, 2, 3, 5)
+  m <- matrix(c(1, 2, 3, 5, 8, 13), 3)
+  for (inv in list(
+    factor("FALSE"),
+    factor("0"),
+    factor("TRUE"),
+    factor(c("b", "a")),
+    factor(NA)
+  )) {
+    expect_equal(
+      fft_stats(z, inverse = inv),
+      stats::fft(z, inverse = inv),
+      tolerance = 1e-14,
+      label = deparse(inv)
+    )
+    expect_equal(
+      mvfft_stats(m, inverse = inv),
+      stats::mvfft(m, inverse = inv),
+      tolerance = 1e-14,
+      label = deparse(inv)
+    )
+  }
+})

@@ -673,7 +673,9 @@ static inline const zufft_api *zufft_api_get(void);
   `c2r` leaves its input unchanged (FFTW's destroys it).
 - `nthreads` is as `workers` in §6.5, with `0` meaning the current
   `fft_workers()` value, held in an atomic so pool threads and consumer
-  threads can read it without R.
+  threads can read it without R. One difference: a count below `-cores`
+  is one thread rather than an error, because a compiled consumer cannot
+  know the cores of the machine it runs on (#96).
 - Return codes are the stable `zufft_status` values above. After a failure,
   `message()` returns a pointer to this caller thread's diagnostic; the
   caller must copy it before the next zufft call on that thread. A successful
@@ -708,7 +710,11 @@ static inline const zufft_api *zufft_api_get(void);
   f32 members. `ZUFFT_ABI_VERSION` stays 1. The members' oracle is the
   double transform of float-representable input, at single precision's
   tolerance (§10's criterion with eps = 2^-23), through the consumer
-  fixture (`test-api-f32.R`).
+  fixture (`test-api-f32.R`). Unlike the double members, f32 results are
+  bit-identical only for a given `nthreads`: ducc0's float vector and scalar
+  paths round differently, and the thread count decides which lines take
+  which, so `c2c_f` over a strided axis or on the four-step 1-D path can
+  differ in the last bit between counts (#89). The R API is unaffected.
 
 ## 8. The vendored library and its licence
 

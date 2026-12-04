@@ -38,6 +38,12 @@
 #include <pthread.h>
 #endif
 
+#if !defined(_WIN32) && __has_include(<pthread.h>) && __has_include(<signal.h>)
+#define ZFF_HAVE_SIGMASK 1
+#include <pthread.h>
+#include <signal.h>
+#endif
+
 #include "ducc0/infra/threading.h"
 #include "zff_shim.h"
 
@@ -72,8 +78,22 @@ class zff_pool : public thread_pool {
   }
 
   /* Grows to n workers; throws std::system_error if a thread cannot start
-   * (the threads already started stay). Called with the gate held. */
+   * (the threads already started stay). Called with the gate held.
+   * Workers start with every signal blocked (a thread inherits its
+   * creator's mask), so no process-directed signal is delivered to one:
+   * R's handlers call R, and a worker must never run them (#90). */
   void grow(size_t n) {
+#ifdef ZFF_HAVE_SIGMASK
+    struct block_signals {
+      sigset_t old;
+      block_signals() {
+        sigset_t all;
+        sigfillset(&all);
+        pthread_sigmask(SIG_BLOCK, &all, &old);
+      }
+      ~block_signals() { pthread_sigmask(SIG_SETMASK, &old, nullptr); }
+    } blocked;
+#endif
     while (threads_.size() < n) {
       threads_.emplace_back([this] { loop(); });
       nworkers_.store(threads_.size());
@@ -94,6 +114,8 @@ class zff_pool : public thread_pool {
 
   std::mutex &queue_mutex() { return mut_; }
 
+  size_t tasks_run() const { return tasks_run_.load(); }
+
  private:
   void loop() {
     in_parallel_region = true;
@@ -106,12 +128,16 @@ class zff_pool : public thread_pool {
         task = std::move(queue_.front());
         queue_.pop_front();
       }
+      /* Counted when taken: ducc0's latch releases the caller inside
+       * task(), before anything after it runs. */
+      tasks_run_.fetch_add(1);
       task(); /* ducc0's tasks catch their own exceptions */
     }
   }
 
   std::vector<std::thread> threads_;
   std::atomic<size_t> nworkers_{0};
+  std::atomic<size_t> tasks_run_{0};
   std::deque<std::function<void()>> queue_;
   std::mutex mut_;
   std::condition_variable cv_;
@@ -282,6 +308,12 @@ extern "C" void zff_pool_shutdown(void) {
 
 extern "C" size_t zff_pool_size(void) {
   return dt::pool ? dt::pool->nthreads() + 1 : 1;
+}
+
+/* Tasks the workers have run, for tools/ctest: a pool that grows but is
+ * never handed work would still pass a size check (#92). */
+extern "C" size_t zff_pool_tasks_run(void) {
+  return dt::pool ? dt::pool->tasks_run() : 0;
 }
 
 extern "C" size_t zff_hardware_threads(void) {

@@ -6,7 +6,9 @@
   `c2c_f()`, `r2c_f()` and `c2r_f()`, for consumers whose data are `float`
   (#31). They are appended, so consumers built against 0.1.0 are
   unaffected; `ZUFFT_HAS(api, c2c_f)` tells a consumer whether the loaded
-  zufft has them, and `zufft_api_get()` now accepts a 0.1.0 table.
+  zufft has them, and `zufft_api_get()` now accepts a 0.1.0 table. Their
+  results repeat for a given `nthreads` but, unlike the double members',
+  may differ in the last bit between thread counts (#89).
 
 ## Bug fixes
 
@@ -25,6 +27,20 @@
 * Running out of memory while the thread pool grows now raises the same
   `zufft_engine_error` ("out of memory") as any other allocation failure,
   instead of a `zufft_thread_error` (#80).
+* `fft_stats()` and `mvfft_stats()` read a factor `inverse` by its integer
+  code, as `stats::fft()` does, rather than by its label (#85).
+* The worker threads are joined however the DLL is unloaded, including
+  `pkgload::unload()`'s fallback while another package imports zufft
+  (#86).
+* After zufft is unloaded and loaded again, the C table's `nthreads = 0`
+  follows `fft_workers()` again instead of keeping the value set before
+  (#88).
+* A process that used several threads no longer hangs at exit when its
+  output pipe closes: the worker threads block signals, so R's handlers
+  never run on them (#90).
+* `fft_workers()` refuses a negative count that leaves fewer than one
+  thread when it is set, instead of making every later transform fail
+  (#96).
 
 # zufft 0.1.0
 

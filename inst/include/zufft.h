@@ -105,7 +105,9 @@ typedef struct {
    * Single-precision c2c, r2c and c2r: the same contracts as above on
    * float buffers, complex ones as (re, im) pairs of float (C99 float
    * _Complex, std::complex<float>). Strides count float elements or pairs.
-   * fct is given in double and rounded once to float. */
+   * fct is given in double and rounded once to float. Results repeat for a
+   * given nthreads but, unlike the double members', may differ in the last
+   * bit between thread counts. */
   int (*c2c_f)(const zufft_layout *lin, const float *in,
                const zufft_layout *lout, float *out,
                int naxes, const int *axes, int forward,

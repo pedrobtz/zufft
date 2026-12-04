@@ -27,17 +27,8 @@ test_that("zufft_info() names the complex path", {
 })
 
 test_that("short threaded regions start, synchronise and stop", {
-  # Two threads at most, as on CRAN. CI runs the long version on every leg
-  # (ZUFFT_STRESS) to answer the Windows go/no-go of design §12.1.
+  # Two threads at most, as on CRAN. The long version, 2 to 4 threads in 20
+  # processes on each OS, is portability.yaml's thread stress job: the
+  # Windows go/no-go of design §12.1 (#94).
   expect_identical(zff_thread_stress(2L, 5L, 50L), 5 * 50 * 3)
-})
-
-test_that("the long thread stress loop completes", {
-  skip_if(!nzchar(Sys.getenv("ZUFFT_STRESS")))
-  for (nt in c(2L, 3L, 4L)) {
-    expect_identical(
-      zff_thread_stress(nt, 200L, 200L),
-      200 * 200 * nt * (nt + 1) / 2
-    )
-  }
 })

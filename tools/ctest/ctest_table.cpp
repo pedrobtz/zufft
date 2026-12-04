@@ -4,18 +4,31 @@
 // its strided cases compare each view with the same transform on a dense
 // copy (#60). Exits non-zero on the first failing group, after printing
 // every failure. Built by tools/ctest/build.
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #define ZUFFT_NO_R
 #include "zufft.h"
 
 extern "C" const zufft_api *zff_api_v1(void);
+// zufft internals the table leaves out, so that mutation testing reaches
+// the code only R calls (#97) and sees the pool grow (#92).
+extern "C" std::size_t zff_prev_good_size(std::size_t n, int real);
+extern "C" int zff_api_resolve(int nthreads);
+extern "C" std::size_t zff_pool_size(void);
+extern "C" std::size_t zff_pool_tasks_run(void);
+extern "C" std::size_t zff_hardware_threads(void);
+// The shim's per-thread message buffer (zff_shim.cpp).
+void zff_set_message(const char *msg) noexcept;
+extern "C" const char *zff_message(void);
 
 namespace {
 
@@ -247,14 +260,217 @@ void test_strided(const zufft_api *api) {
 }
 
 void test_threads(const zufft_api *api) {
-  const std::size_t shp[2] = {256, 64};
+  // 256 x 256: ducc0 runs anything much smaller on one thread, whatever
+  // nthreads asks (256 x 64 does), and the test would not see a worker.
+  const std::size_t shp[2] = {256, 256};
   const int axes[2] = {0, 1};
-  std::vector<double> in(2 * 256 * 64), o1(in.size()), o2(in.size());
+  std::vector<double> in(2 * 256 * 256), o1(in.size()), o2(in.size());
   for (std::size_t i = 0; i < in.size(); ++i) in[i] = double(value(i, 11));
   zufft_layout l = {2, shp, nullptr};
-  api->c2c(&l, in.data(), &l, o1.data(), 2, axes, 1, 1.0, 1);
-  api->c2c(&l, in.data(), &l, o2.data(), 2, axes, 1, 1.0, 2);
+  // Every call so far ran on one thread: no worker exists yet.
+  check(zff_pool_size() == 1, "no worker before a threaded call", long(zff_pool_size()));
+  check(api->c2c(&l, in.data(), &l, o1.data(), 2, axes, 1, 1.0, 1) == ZUFFT_OK, "c2c on 1 thread");
+  check(zff_pool_size() == 1, "one thread starts no worker", long(zff_pool_size()));
+  check(api->c2c(&l, in.data(), &l, o2.data(), 2, axes, 1, 1.0, 2) == ZUFFT_OK, "c2c on 2 threads");
   check(o1 == o2, "c2c identical on 1 and 2 threads");
+  if (zff_hardware_threads() >= 2) {
+    // The caller and exactly one worker, and the worker ran a share (#92).
+    check(zff_pool_size() == 2, "the pool grows to 2", long(zff_pool_size()));
+    check(zff_pool_tasks_run() > 0, "the worker runs tasks", long(zff_pool_tasks_run()));
+    const std::size_t before = zff_pool_tasks_run();
+    check(api->c2c(&l, in.data(), &l, o2.data(), 2, axes, 1, 1.0, 2) == ZUFFT_OK, "c2c on 2 threads again");
+    check(zff_pool_size() == 2, "the pool does not grow again", long(zff_pool_size()));
+    check(zff_pool_tasks_run() > before, "the worker runs tasks again");
+    check(o1 == o2, "c2c identical on 2 threads again");
+  }
+}
+
+// _R_CHECK_LIMIT_CORES_ and the resolution of nthreads, as R reads them
+// (R/workers.R; #72, #96, #97). Run last: it changes the environment.
+void test_resolve() {
+  const int cores = int(zff_hardware_threads());
+  const char *off[] = {nullptr, "", "false", "FALSE", "fAlSe"};
+  const char *on[] = {"falsey", "fals", "TRUE", "0", " false"};
+  for (int k = 0; k < 10; ++k) {
+    const bool limited = k >= 5;
+    const char *v = limited ? on[k - 5] : off[k];
+    if (v) setenv("_R_CHECK_LIMIT_CORES_", v, 1);
+    else unsetenv("_R_CHECK_LIMIT_CORES_");
+    const int cap = limited ? std::min(cores, 2) : cores;
+    check(zff_api_resolve(0) == 1, "resolve 0 is the default", k);
+    check(zff_api_resolve(1) == 1, "resolve 1", k);
+    check(zff_api_resolve(3) == std::min(3, cap), "resolve 3", k, zff_api_resolve(3));
+    check(zff_api_resolve(1000) == cap, "resolve 1000", k, zff_api_resolve(1000));
+    check(zff_api_resolve(-1) == cap, "resolve -1", k, zff_api_resolve(-1));
+    check(zff_api_resolve(-2) == std::max(1, std::min(cores - 1, cap)), "resolve -2", k);
+    check(zff_api_resolve(-cores) == 1, "resolve -cores", k);
+    check(zff_api_resolve(-cores - 1) == 1, "resolve below -cores", k);
+  }
+  unsetenv("_R_CHECK_LIMIT_CORES_");
+}
+
+// fft_prev_len(): the largest n' <= n whose factors are in the set, against
+// a brute-force search (#97).
+void test_prev_good_size() {
+  for (int real = 0; real <= 1; ++real) {
+    const int primes[5] = {2, 3, 5, 7, 11};
+    const int np = real ? 3 : 5;
+    for (std::size_t n = 1; n <= 3000; ++n) {
+      std::size_t m = n;
+      for (;; --m) {
+        std::size_t r = m;
+        for (int i = 0; i < np; ++i)
+          while (r % std::size_t(primes[i]) == 0) r /= std::size_t(primes[i]);
+        if (r == 1) break;
+      }
+      check(zff_prev_good_size(n, real) == m, "prev_good_size", long(n), real);
+    }
+    const std::size_t lim = std::size_t(1) << 52;
+    check(zff_prev_good_size(lim, real) == lim, "prev_good_size 2^52", real);
+    check(zff_prev_good_size(lim + 1, real) == lim, "prev_good_size 2^52 + 1", real);
+    // 2^52 - 1 = 3 5^2 ... is not smooth; its answer is below and smooth.
+    const std::size_t p = zff_prev_good_size(lim - 1, real);
+    std::size_t r = p;
+    for (int i = 0; i < np; ++i)
+      while (r > 0 && r % std::size_t(primes[i]) == 0) r /= std::size_t(primes[i]);
+    check(p < lim && p > lim / 2 && r == 1, "prev_good_size 2^52 - 1", real);
+  }
+}
+
+// ducc0 caches 10 plans per kind and precision; the float instantiations
+// keep caches of their own. 12 lengths cycled twice reuse evicted slots,
+// as test-limits.R does for double (#62, #100).
+void test_f32_plan_cache(const zufft_api *api) {
+  const std::size_t lens[12] = {7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47};
+  for (int round = 0; round < 2; ++round)
+    for (std::size_t n : lens) {
+      std::vector<float> in(2 * n), out(2 * n), rin(n), spec(2 * (n / 2 + 1));
+      std::vector<cld> x(n), xr(n);
+      for (std::size_t i = 0; i < n; ++i) {
+        x[i] = cld(value(2 * i, 5), value(2 * i + 1, 5));
+        in[2 * i] = float(x[i].real());
+        in[2 * i + 1] = float(x[i].imag());
+        xr[i] = value(i, 6);
+        rin[i] = float(xr[i].real());
+      }
+      zufft_layout l = {1, &n, nullptr};
+      std::size_t h = n / 2 + 1;
+      zufft_layout lh = {1, &h, nullptr};
+      check(api->c2c_f(&l, in.data(), &l, out.data(), 1, &ax0, 1, 1.0, 1) == ZUFFT_OK, "cached c2c_f status", long(n), round);
+      std::vector<cld> got(n);
+      for (std::size_t i = 0; i < n; ++i) got[i] = cld(out[2 * i], out[2 * i + 1]);
+      check(close(got, dft(x, true), 1.2e-7), "cached c2c_f value", long(n), round);
+      check(api->r2c_f(&l, rin.data(), &lh, spec.data(), 1, &ax0, 1, 1.0, 1) == ZUFFT_OK, "cached r2c_f status", long(n), round);
+      auto want = dft(xr, true);
+      want.resize(h);
+      std::vector<cld> gotr(h);
+      for (std::size_t i = 0; i < h; ++i) gotr[i] = cld(spec[2 * i], spec[2 * i + 1]);
+      check(close(gotr, want, 1.2e-7), "cached r2c_f value", long(n), round);
+    }
+}
+
+// The message buffer holds 511 characters and a terminator: a message of
+// 510, 511 or 512 characters comes back cut to at most 511 (#100).
+void test_message_buffer() {
+  for (std::size_t len : {510u, 511u, 512u, 513u}) {
+    std::string m(len, 'x');
+    zff_set_message(m.c_str());
+    check(std::strlen(zff_message()) == std::min<std::size_t>(len, 511), "message length", long(len),
+          long(std::strlen(zff_message())));
+  }
+  zff_set_message(nullptr);
+  check(std::strlen(zff_message()) == 0, "message from NULL");
+}
+
+// The layout contract's cases the mutation run showed missing (#98).
+void test_layouts(const zufft_api *api) {
+  std::vector<double> buf(256, 0.0), buf2(256, 0.0);
+  std::vector<float> fbuf(256, 0.0f);
+  double *b = buf.data(), *b2 = buf2.data();
+  float *f = fbuf.data();
+  std::size_t s4 = 4, s3 = 3, two = 2;
+  zufft_layout l4 = {1, &s4, nullptr}, l3 = {1, &s3, nullptr};
+  // Output before the input: adjacent is allowed, overlapping is not.
+  // c2c: 4 complex (8 doubles); r2c: 4 real in, 3 complex (6) out; c2r:
+  // 3 complex (6) in, 4 real out; dct: 4 in, 4 out.
+  check(api->c2c(&l4, b + 8, &l4, b, 1, &ax0, 1, 1, 1) == ZUFFT_OK, "c2c output before, adjacent");
+  check(api->c2c(&l4, b + 8, &l4, b + 1, 1, &ax0, 1, 1, 1) == ZUFFT_EINVAL, "c2c output before, overlapping");
+  check(api->r2c(&l4, b + 6, &l3, b, 1, &ax0, 1, 1, 1) == ZUFFT_OK, "r2c output before, adjacent");
+  check(api->r2c(&l4, b + 5, &l3, b, 1, &ax0, 1, 1, 1) == ZUFFT_EINVAL, "r2c output before, overlapping");
+  check(api->c2r(&l3, b + 4, &l4, b, 1, &ax0, 0, 1, 1) == ZUFFT_OK, "c2r output before, adjacent");
+  check(api->c2r(&l3, b + 3, &l4, b, 1, &ax0, 0, 1, 1) == ZUFFT_EINVAL, "c2r output before, overlapping");
+  check(api->c2r_f(&l3, f + 4, &l4, f, 1, &ax0, 0, 1, 1) == ZUFFT_OK, "c2r_f output before, adjacent");
+  check(api->c2r_f(&l3, f + 3, &l4, f, 1, &ax0, 0, 1, 1) == ZUFFT_EINVAL, "c2r_f output before, overlapping");
+  check(api->dct(&l4, b + 4, &l4, b, 1, &ax0, 2, 1, 0, 1) == ZUFFT_OK, "dct output before, adjacent");
+  check(api->dct(&l4, b + 3, &l4, b, 1, &ax0, 2, 1, 0, 1) == ZUFFT_EINVAL, "dct output before, overlapping");
+  // c2r after its input: adjacent and overlapping.
+  check(api->c2r(&l3, b, &l4, b + 6, 1, &ax0, 0, 1, 1) == ZUFFT_OK, "c2r output after, adjacent");
+  check(api->c2r(&l3, b, &l4, b + 5, 1, &ax0, 0, 1, 1) == ZUFFT_EINVAL, "c2r output after, overlapping");
+  check(api->c2r_f(&l3, f, &l4, f + 5, 1, &ax0, 0, 1, 1) == ZUFFT_EINVAL, "c2r_f output after, overlapping");
+  // dct and dst in place on the same view are allowed.
+  check(api->dct(&l4, b, &l4, b, 1, &ax0, 2, 1, 0, 1) == ZUFFT_OK, "dct in place");
+  check(api->dst(&l4, b, &l4, b, 1, &ax0, 2, 1, 0, 1) == ZUFFT_OK, "dst in place");
+  // A stride-0 input broadcasts: FFT of (1, 1, 1, 1) is (4, 0, 0, 0).
+  std::fill(buf.begin(), buf.end(), 0.0);
+  b[0] = 1;
+  ptrdiff_t z0[1] = {0};
+  zufft_layout lb = {1, &s4, z0};
+  check(api->c2c(&lb, b, &l4, b2, 1, &ax0, 1, 1, 1) == ZUFFT_OK, "stride-0 input");
+  check(b2[0] == 4 && b2[1] == 0 && b2[2] == 0 && b2[6] == 0, "stride-0 input broadcasts");
+  // A length-1 output axis may have stride 0.
+  std::size_t s41[2] = {4, 1};
+  ptrdiff_t st10[2] = {1, 0};
+  zufft_layout l41 = {2, s41, nullptr}, l41z = {2, s41, st10};
+  check(api->c2c(&l41, b, &l41z, b2, 1, &ax0, 1, 1, 1) == ZUFFT_OK, "length-1 output axis with stride 0");
+  // Self-overlap needs every axis: shape {2, 2, 2} with strides {1, 2, 3}
+  // reaches element 3 twice, (1, 1, 0) and (0, 0, 1).
+  std::size_t s222[3] = {2, 2, 2};
+  ptrdiff_t st123[3] = {1, 2, 3};
+  zufft_layout l222 = {3, s222, nullptr}, l222s = {3, s222, st123};
+  const int a012[3] = {0, 1, 2};
+  check(api->c2c(&l222, b, &l222s, b2, 3, a012, 1, 1, 1) == ZUFFT_EINVAL, "self overlap on the third axis");
+  // A strided view's byte range runs to its last element: stride 2 over 4
+  // complex reaches 7 of them (14 doubles).
+  ptrdiff_t st2[1] = {2};
+  zufft_layout l4s2 = {1, &s4, st2};
+  check(api->c2c(&l4, b + 14, &l4s2, b, 1, &ax0, 1, 1, 1) == ZUFFT_OK, "strided output, adjacent");
+  check(api->c2c(&l4, b + 12, &l4s2, b, 1, &ax0, 1, 1, 1) == ZUFFT_EINVAL, "strided output, overlapping");
+  check(api->c2c(&l4s2, b, &l4, b + 14, 1, &ax0, 1, 1, 1) == ZUFFT_OK, "strided input, adjacent");
+  check(api->c2c(&l4s2, b, &l4, b + 12, 1, &ax0, 1, 1, 1) == ZUFFT_EINVAL, "strided input, overlapping");
+  // ptrdiff_t reach, straddled without touching memory: at the limit the
+  // view is valid and the call fails only because the output overlaps it
+  // (EINVAL); one past, the layout itself is refused (EOVERFLOW). get_stride
+  // runs before the overlap check.
+  const ptrdiff_t P = PTRDIFF_MAX;
+  const ptrdiff_t pm16 = P / 16, pm8 = P / 8;
+  // 1-D, two complex elements: stride pm16 reaches pm16 elements.
+  ptrdiff_t r1a[1] = {pm16}, r1b[1] = {pm16 + 1};
+  zufft_layout v1a = {1, &two, r1a}, v1b = {1, &two, r1b}, d2 = {1, &two, nullptr};
+  check(api->c2c(&v1a, b, &d2, b, 1, &ax0, 1, 1, 1) == ZUFFT_EINVAL, "1-d reach at the limit");
+  check(api->c2c(&v1b, b, &d2, b, 1, &ax0, 1, 1, 1) == ZUFFT_EOVERFLOW, "1-d reach past the limit");
+  // 2-D strided {2, 2}, strides {1, s}: reach 1 + s.
+  std::size_t s22[2] = {2, 2};
+  ptrdiff_t r2a[2] = {1, pm16 - 1}, r2b[2] = {1, pm16};
+  zufft_layout v2a = {2, s22, r2a}, v2b = {2, s22, r2b}, d22 = {2, s22, nullptr};
+  const int a01[2] = {0, 1};
+  check(api->c2c(&v2a, b, &d22, b, 2, a01, 1, 1, 1) == ZUFFT_EINVAL, "2-d reach at the limit");
+  check(api->c2c(&v2b, b, &d22, b, 2, a01, 1, 1, 1) == ZUFFT_EOVERFLOW, "2-d reach past the limit");
+  // 2-D dense {2, m}: 2 m complex elements; m = pm16 / 2 fits, one more
+  // does not. The output, offset by one element, overlaps the input.
+  std::size_t sda[2] = {2, std::size_t(pm16 / 2)}, sdb[2] = {2, std::size_t(pm16 / 2) + 1};
+  zufft_layout vda = {2, sda, nullptr}, vdb = {2, sdb, nullptr};
+  check(api->c2c(&vda, b, &vda, b + 2, 1, &ax0, 1, 1, 1) == ZUFFT_EINVAL, "2-d dense at the limit");
+  check(api->c2c(&vdb, b, &vdb, b + 2, 1, &ax0, 1, 1, 1) == ZUFFT_EOVERFLOW, "2-d dense past the limit");
+  // The same straddles in other element sizes: c2c_f (8 bytes), dct (8).
+  ptrdiff_t f1a[1] = {pm8}, f1b[1] = {pm8 + 1};
+  zufft_layout w1a = {1, &two, f1a}, w1b = {1, &two, f1b};
+  check(api->c2c_f(&w1a, f, &d2, f, 1, &ax0, 1, 1, 1) == ZUFFT_EINVAL, "c2c_f reach at the limit");
+  check(api->c2c_f(&w1b, f, &d2, f, 1, &ax0, 1, 1, 1) == ZUFFT_EOVERFLOW, "c2c_f reach past the limit");
+  check(api->dct(&w1a, b, &d2, b, 1, &ax0, 2, 1, 0, 1) == ZUFFT_EINVAL, "dct reach at the limit");
+  check(api->dct(&w1b, b, &d2, b, 1, &ax0, 2, 1, 0, 1) == ZUFFT_EOVERFLOW, "dct reach past the limit");
+  // c2r: its input is complex (16), its output real (8).
+  check(api->c2r(&v1a, b, &d2, b, 1, &ax0, 0, 1, 1) == ZUFFT_EINVAL, "c2r reach at the limit");
+  check(api->c2r(&v1b, b, &d2, b, 1, &ax0, 0, 1, 1) == ZUFFT_EOVERFLOW, "c2r reach past the limit");
 }
 
 void test_contract(const zufft_api *api) {
@@ -345,8 +561,13 @@ int main() {
   test_real(api);
   test_r2r(api);
   test_strided(api);
+  test_layouts(api);
+  test_f32_plan_cache(api);
+  test_message_buffer();
   test_threads(api);
   test_good_size(api);
+  test_prev_good_size();
+  test_resolve();
   if (failures) {
     std::printf("%d failure(s)\n", failures);
     return 1;

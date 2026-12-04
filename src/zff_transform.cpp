@@ -277,6 +277,20 @@ shape_t half_shape(shape_t shape, const shape_t &axes) {
 
 }  // namespace
 
+/* Test hook (#91): takes the gate and grows the pool as a transform does,
+ * then fails inside it, as a ducc0 exception would. The unwind must release
+ * the gate, or the next transform deadlocks. */
+extern "C" int zff_gate_probe(int nthreads) {
+  try {
+    call_gate gate(nthreads);
+    throw std::bad_alloc();
+  } catch (const zff_error &e) {
+    return finish_error(e);
+  } catch (...) {
+    return zff_status_from_exception();
+  }
+}
+
 extern "C" const char *zff_complex_path(void) {
 #ifdef ZFF_COMPLEX_MARSHAL
   return "marshal";

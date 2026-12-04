@@ -107,11 +107,12 @@ static SEXP zff_resolve(SEXP n) {
   return Rf_ScalarInteger(zff_api_resolve(Rf_asInteger(n)));
 }
 
-/* Joins the pool's workers; called from .onUnload() (#75), because R finds
- * R_unload_zufft only through dynamic lookup, which R_init_zufft turns
- * off. */
-static SEXP zff_shutdown(void) {
-  zff_pool_shutdown();
+int zff_gate_probe(int nthreads);
+
+/* Test hook: a failure while the entry gate is held (#91). */
+static SEXP zff_gate_probe_r(SEXP nthreads) {
+  int st = zff_gate_probe(Rf_asInteger(nthreads));
+  if (st != 0) zff_raise(st, zff_message());
   return R_NilValue;
 }
 
@@ -126,20 +127,29 @@ static const R_CallMethodDef call_methods[] = {
   {"zff_probe_call", (DL_FUNC) &zff_probe, 1},
   {"zff_pool_probe_call", (DL_FUNC) &zff_pool_probe, 1},
   {"zff_resolve_call", (DL_FUNC) &zff_resolve, 1},
-  {"zff_shutdown_call", (DL_FUNC) &zff_shutdown, 0},
+  {"zff_gate_probe_call", (DL_FUNC) &zff_gate_probe_r, 1},
   {NULL, NULL, 0}
 };
 
 /* Joins the pool's threads before the shared object can go away
- * (design §6.5). R calls it only when dynamic lookup is on, which it is
- * not here; .onUnload() does the same through zff_shutdown_call (#75). */
+ * (design §6.5). R looks for it on every unload (DeleteDLL: from
+ * library.dynam.unload(), from pkgload's dyn.unload() fallback, and so on),
+ * first among the registered routines, then by dynamic lookup, which
+ * R_init_zufft turns off. So it is registered, as a .C routine: R calls it
+ * with the DllInfo, and .C ignores a return value, so a stray call from R
+ * is harmless (#75, #86). */
 void attribute_visible R_unload_zufft(DllInfo *dll) {
   (void) dll;
   zff_pool_shutdown();
 }
 
+static const R_CMethodDef c_methods[] = {
+  {"R_unload_zufft", (DL_FUNC) &R_unload_zufft, 1, NULL},
+  {NULL, NULL, 0, NULL}
+};
+
 void attribute_visible R_init_zufft(DllInfo *dll) {
-  R_registerRoutines(dll, NULL, call_methods, NULL, NULL);
+  R_registerRoutines(dll, c_methods, call_methods, NULL, NULL);
   R_useDynamicSymbols(dll, FALSE);
   /* A getter, not a data pointer: R_RegisterCCallable stores a DL_FUNC. */
   R_RegisterCCallable("zufft", "zufft_api_v1", (DL_FUNC) &zff_api_v1);

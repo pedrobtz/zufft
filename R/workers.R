@@ -6,13 +6,15 @@ zufft_state$cores <- 1L
 
 .onLoad <- function(libname, pkgname) {
   zufft_state$cores <- .Call(zff_info)$hardware_threads
+  # The C table's copy can outlive an unload (the shared object is pinned),
+  # so a reload starts it again from the R default (#88).
+  .Call(zff_set_workers_call, zufft_state$workers)
 }
 
-# Joins the pool's workers before R can unload the DLL (design §6.5).
-# R_unload_zufft() is not reached: R finds it only by dynamic lookup,
-# which R_init_zufft() turns off (#75).
+# Unloading the DLL runs R_unload_zufft(), registered in R_init_zufft(),
+# which joins the pool's workers first; any other path that unloads it,
+# such as pkgload's dyn.unload(), runs it too (design §6.5, #75, #86).
 .onUnload <- function(libpath) {
-  .Call(zff_shutdown_call)
   library.dynam.unload("zufft", libpath)
 }
 
@@ -103,6 +105,13 @@ fft_workers <- function(n = NULL) {
   ) {
     zufft_abort(
       "`n` must be a non-zero whole number.",
+      "zufft_invalid_argument",
+      sys.call()
+    )
+  }
+  if (n < 0 && zufft_state$cores + 1 + n < 1) {
+    zufft_abort(
+      "`n` asks for fewer than one thread.",
       "zufft_invalid_argument",
       sys.call()
     )
