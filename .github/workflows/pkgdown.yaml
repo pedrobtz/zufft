@@ -27,3 +27,7 @@ jobs:
     permissions:
       contents: write
     uses: pedrobtz/r-actions/.github/workflows/pkgdown.yml@v1
+    with:
+      # Posit's manylinux binaries bundle their libraries, so the site's
+      # dependencies need 7 system packages instead of 17 (r-actions v1.50.0).
+      manylinux: true
