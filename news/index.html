@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">zufft</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -38,13 +38,13 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="development version" id="zufft-development-version">zufft (development version)<a class="anchor" aria-label="anchor" href="#zufft-development-version"></a></h2>
+<h2 class="pkg-version" data-toc-text="0.2.0" id="zufft-020">zufft 0.2.0<a class="anchor" aria-label="anchor" href="#zufft-020"></a></h2>
 <div class="section level3">
-<h3 id="new-features-development-version">New features<a class="anchor" aria-label="anchor" href="#new-features-development-version"></a></h3>
+<h3 id="new-features-0-2-0">New features<a class="anchor" aria-label="anchor" href="#new-features-0-2-0"></a></h3>
 <ul><li>The C table in <code>inst/include/zufft.h</code> gains single-precision members, <code>c2c_f()</code>, <code>r2c_f()</code> and <code>c2r_f()</code>, for consumers whose data are <code>float</code> (<a href="https://github.com/pedrobtz/zufft/issues/31" class="external-link">#31</a>). They are appended, so consumers built against 0.1.0 are unaffected; <code>ZUFFT_HAS(api, c2c_f)</code> tells a consumer whether the loaded zufft has them, and <code>zufft_api_get()</code> now accepts a 0.1.0 table. Their results repeat for a given <code>nthreads</code> but, unlike the double members’, may differ in the last bit between thread counts (<a href="https://github.com/pedrobtz/zufft/issues/89" class="external-link">#89</a>).</li>
 </ul></div>
 <div class="section level3">
-<h3 id="bug-fixes-development-version">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-development-version"></a></h3>
+<h3 id="bug-fixes-0-2-0">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-2-0"></a></h3>
 <ul><li>Transforming an empty axis other than the first with <code>n</code> no longer crashes R (<a href="https://github.com/pedrobtz/zufft/issues/69" class="external-link">#69</a>).</li>
 <li>
 <code><a href="../reference/fft_stats.html">fft_stats()</a></code> and <code><a href="../reference/fft_stats.html">mvfft_stats()</a></code> accept <code>Date</code>, <code>POSIXct</code> and <code>difftime</code> input as <code><a href="https://rdrr.io/r/stats/fft.html" class="external-link">stats::fft()</a></code> does, and read <code>inverse</code> as it does, a list included (<a href="https://github.com/pedrobtz/zufft/issues/70" class="external-link">#70</a>).</li>

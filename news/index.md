@@ -1,6 +1,6 @@
 # Changelog
 
-## zufft (development version)
+## zufft 0.2.0
 
 ### New features
 
