@@ -25,3 +25,12 @@ jobs:
       # Quick on each push to a pull request; full on the schedule and on
       # dispatch. The `full-ci` label runs the full set on a pull request.
       profile: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && 'quick' || 'full' }}
+      # The default runners plus Windows R-devel, CRAN's
+      # r-devel-windows-x86_64 flavor, which nothing else checks. Full
+      # profile only: quick runs use `quick-runners`.
+      runners: >-
+        [{"os": "macos-latest", "r": "release"},
+         {"os": "windows-latest", "r": "release"},
+         {"os": "windows-latest", "r": "devel"},
+         {"os": "ubuntu-latest", "r": "release"},
+         {"os": "ubuntu-latest", "r": "oldrel-1"}]

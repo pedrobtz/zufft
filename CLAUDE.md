@@ -32,9 +32,9 @@ criteria.
 ## Current state
 
 Verified 2026-12-04: 0.1.0 is on CRAN, published 2026-10-22 and tagged
-`0.1.0`; `main` is `0.1.0.9000`. The next version is
-[v0.2.0 (#37)](https://github.com/pedrobtz/zufft/issues/37), in review
-([#68](https://github.com/pedrobtz/zufft/issues/68)).
+`0.1.0`; `main` is `0.2.0`, the release candidate for
+[v0.2.0 (#37)](https://github.com/pedrobtz/zufft/issues/37), reviewed in
+[#68](https://github.com/pedrobtz/zufft/issues/68) and not yet submitted.
 Design questions 9 and 10 are decided: the real transforms halve the first
 dimension by default, and fused multiply-add contraction is off so results
 do not depend on `workers`.
