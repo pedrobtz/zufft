@@ -15,7 +15,6 @@ All through the R CMD check workflows of pedrobtz/r-actions, run with
 * Ubuntu (latest), R release and R oldrel-1
 * R-hub containers matching CRAN's r-devel Linux flavours: clang 23 with
   `-std=gnu23 -pedantic` (libc++), Ubuntu clang (libstdc++) and GCC 16
-* The NOSUGGESTS and NOLD (no long double) configurations
 * UBSan with clang and GCC, ASan with clang and GCC, valgrind, LTO,
   gctorture, rchk, and the rcnst and read-only-library checks
 
