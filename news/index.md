@@ -1,6 +1,10 @@
 # Changelog
 
+## zufft (development version)
+
 ## zufft 0.2.0
+
+CRAN release: 2026-12-09
 
 ### New features
 
